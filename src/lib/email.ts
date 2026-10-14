@@ -7,28 +7,49 @@ export interface AlertEmailFields {
   destination: string;
   dateOut: string;
   dateIn: string;
-  price: number;
+  price?: number;
   source: string;
   isDeal: boolean;
   dealPct?: number;
   medianPrice?: number;
+  note?: string;
 }
 
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
-  const { jobLabel, origin, destination, dateOut, dateIn, price, source, isDeal, dealPct, medianPrice } = fields;
+  const { jobLabel, origin, destination, dateOut, dateIn, price, source, isDeal, dealPct, medianPrice, note } = fields;
 
-  const subject = isDeal
-    ? `${jobLabel}: $${price} CAD`
-    : `Checked: ${jobLabel} ($${price} CAD)`;
+  const subject = note
+    ? `Checked: ${jobLabel} — ${note}`
+    : isDeal
+      ? `${jobLabel}: $${price} CAD`
+      : `Checked: ${jobLabel} ($${price} CAD)`;
 
   const badge =
     isDeal && dealPct !== undefined
       ? `<span style="display:inline-block; border:1px solid #1c1a17; color:#1c1a17; font-size:12px; font-weight:bold; letter-spacing:0.5px; padding:5px 10px; border-radius:3px;">${dealPct}% OFF USUAL</span>`
       : "";
 
-  const prose = isDeal
-    ? `That's $${price} CAD &mdash; well below the usual ${medianPrice !== undefined ? `~$${Math.round(medianPrice)}` : ""} this route runs. Found via ${source}.`
-    : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD (via ${source}) &mdash; no alert-worthy deal this time.`;
+  const prose = note
+    ? note
+    : isDeal
+      ? `That's $${price} CAD &mdash; well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}. Found via ${source}.`
+      : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD (via ${source}) &mdash; no alert-worthy deal this time.`;
+
+  const priceBlock = note
+    ? ""
+    : `<tr>
+          <td style="padding:22px 8px 0 8px; font-family:Arial, Helvetica, sans-serif;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td>
+                  <span style="font-family:Georgia, serif; font-size:40px; color:#1c1a17; font-weight:bold;">$${price}</span>
+                  <span style="font-size:15px; color:#8a8172;">&nbsp;CAD</span>
+                </td>
+                <td align="right">${badge}</td>
+              </tr>
+            </table>
+          </td>
+        </tr>`;
 
   const cta = isDeal
     ? `<tr>
@@ -79,19 +100,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         <tr>
           <td style="padding:0 8px; border-top:1px solid #e3ddce; font-size:0;">&nbsp;</td>
         </tr>
-        <tr>
-          <td style="padding:22px 8px 0 8px; font-family:Arial, Helvetica, sans-serif;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-              <tr>
-                <td>
-                  <span style="font-family:Georgia, serif; font-size:40px; color:#1c1a17; font-weight:bold;">$${price}</span>
-                  <span style="font-size:15px; color:#8a8172;">&nbsp;CAD</span>
-                </td>
-                <td align="right">${badge}</td>
-              </tr>
-            </table>
-          </td>
-        </tr>
+        ${priceBlock}
         <tr>
           <td style="padding:10px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; color:#5a5346; font-size:15px; line-height:1.6;">
             ${prose}
