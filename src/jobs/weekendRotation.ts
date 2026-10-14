@@ -5,7 +5,7 @@ import { addDays, toDateString } from "../lib/dates";
 import { tryReserveCall } from "../lib/quota";
 import { consumeCursor } from "../lib/rotationCursor";
 import { searchSerpApi } from "../providers/serpapi";
-import { logPriceCheck, getRollingMedian, alreadyAlerted, recordAlert } from "../lib/db";
+import { logPriceCheck, getRollingMedian, recordAlert } from "../lib/db";
 import { renderAlertEmail, sendAlert } from "../lib/email";
 import type { FlightOffer } from "../types";
 
@@ -115,60 +115,82 @@ function arrivesOnSaturday(offer: FlightOffer, saturdayDate: string): boolean {
   return dateOf(offer.arrivalTime) === saturdayDate;
 }
 
+export function classifyOffersForLogging(
+  combo: RotationCombo,
+  offers: FlightOffer[]
+): { offer: FlightOffer; matched: boolean }[] {
+  if (combo.jobType === "long_weekend") {
+    return offers.map((offer) => ({ offer, matched: true }));
+  }
+  if (combo.saturdayDepartureVariant) {
+    return offers.map((offer) => ({
+      offer,
+      matched: satisfiesSaturdayCutoff(offer, WEEKEND_TRIP_SCAN.saturdayDepartureCutoffHour),
+    }));
+  }
+  const saturdayDate = toDateString(addDays(new Date(combo.dateOut), 1));
+  return offers.map((offer) => ({ offer, matched: arrivesOnSaturday(offer, saturdayDate) }));
+}
+
+async function sendRecap(env: Env, combo: RotationCombo, note: string): Promise<void> {
+  const { subject, html } = renderAlertEmail({
+    jobLabel: `YVR to ${combo.destination}`,
+    origin: combo.origin,
+    destination: combo.destination,
+    dateOut: combo.dateOut,
+    dateIn: combo.dateIn,
+    source: "serpapi",
+    isDeal: false,
+    note,
+  });
+  await sendAlert(env, subject, html);
+}
+
 export async function runWeekendRotationTick(env: Env): Promise<void> {
   if (!(await tryReserveCall(env))) return;
 
   const pool = buildRotationPool(new Date());
+  if (pool.length === 0) return; // nothing to search this tick
+
   const index = await consumeCursor(env, "weekend_rotation", pool.length);
   const combo = pool[index];
 
   const offers = await searchSerpApi(
     { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
     env
-  ).catch(() => []);
+  ).catch((err) => {
+    console.error(`${combo.comboId} search failed for ${combo.dateOut}-${combo.dateIn}`, err);
+    return [];
+  });
 
   if (!offers.length) {
-    const { subject, html } = renderAlertEmail({
-      jobLabel: `YVR to ${combo.destination}`,
-      origin: combo.origin,
-      destination: combo.destination,
-      dateOut: combo.dateOut,
-      dateIn: combo.dateIn,
-      price: 0,
-      source: "serpapi",
-      isDeal: false,
-    });
-    await sendAlert(env, subject, html);
+    await sendRecap(env, combo, `No flights found for ${combo.dateOut} to ${combo.dateIn}.`);
     return;
   }
 
-  let candidates = offers;
   if (combo.jobType === "weekend_trip") {
-    if (combo.saturdayDepartureVariant) {
-      candidates = offers.filter((o) => satisfiesSaturdayCutoff(o, WEEKEND_TRIP_SCAN.saturdayDepartureCutoffHour));
-    } else {
-      const saturdayDate = toDateString(addDays(new Date(combo.dateOut), 1));
-      candidates = offers.filter((o) => arrivesOnSaturday(o, saturdayDate));
+    const classified = classifyOffersForLogging(combo, offers);
+    for (const { offer, matched } of classified) {
+      await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, offer, matched);
     }
-  }
-
-  if (!candidates.length) {
-    const { subject, html } = renderAlertEmail({
-      jobLabel: `YVR to ${combo.destination}`,
-      origin: combo.origin,
-      destination: combo.destination,
-      dateOut: combo.dateOut,
-      dateIn: combo.dateIn,
-      price: 0,
-      source: "serpapi",
-      isDeal: false,
-    });
-    await sendAlert(env, subject, html);
+    const candidates = classified.filter((c) => c.matched).map((c) => c.offer);
+    if (!candidates.length) {
+      await sendRecap(env, combo, `No qualifying flights found for ${combo.destination} this weekend.`);
+      return;
+    }
+    await finishTick(env, combo, candidates);
     return;
   }
 
+  // long_weekend: no arrival-rule filtering, log only the cheapest (matches original longWeekendScanner behavior).
+  await finishTick(env, combo, offers);
+}
+
+async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffer[]): Promise<void> {
   const cheapest = candidates.reduce((a, b) => (a.price < b.price ? a : b));
-  await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true);
+  if (combo.jobType === "long_weekend") {
+    await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true);
+  }
 
   const median = await getRollingMedian(env, combo.origin, combo.destination);
   const dropPct = median ? (median - cheapest.price) / median : 0;
@@ -180,7 +202,6 @@ export async function runWeekendRotationTick(env: Env): Promise<void> {
 
   if (isDeal) {
     const dedupeKey = `${combo.comboId}:${combo.dateOut}:${Math.round(cheapest.price)}`;
-    if (await alreadyAlerted(env, dedupeKey)) return;
     await recordAlert(
       env,
       dedupeKey,

@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import { CX_WATCH } from "../config";
 import { searchSerpApi } from "../providers/serpapi";
+import { tryReserveCall } from "../lib/quota";
 import { logPriceCheck, alreadyAlerted, recordAlert } from "../lib/db";
 import { sendAlert } from "../lib/email";
 import { addDays, toDateString } from "../lib/dates";
@@ -34,6 +35,7 @@ export async function runCxWatch(env: Env): Promise<void> {
     const candidates = candidateDatesForWindow(year, window);
     for (const { dateOut, dateIn } of candidates) {
       if (new Date(dateOut) < now) continue;
+      if (!(await tryReserveCall(env))) return; // shared daily budget exhausted; nothing else to do this run
 
       const results = await Promise.allSettled([
         searchSerpApi({ origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn }, env),

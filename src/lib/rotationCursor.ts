@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 
 export function indexForPosition(position: number, poolSize: number): number {
+  if (poolSize <= 0) throw new Error(`poolSize must be positive, got ${poolSize}`);
   return position % poolSize;
 }
 

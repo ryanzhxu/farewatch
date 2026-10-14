@@ -59,8 +59,8 @@ export const WEEKEND_TRIP_SCAN = {
 export const HKG_WATCH = {
   origin: "YVR",
   destination: "HKG",
-  anchorDate: "2026-10-13",
-  windowLengthDays: 97,
+  // Last valid outbound date so dateIn (dateOut + tripLengthDays) stays <= 2027-01-31.
+  lastOutboundDate: "2027-01-17",
   tripLengthDays: 14,
 };
 

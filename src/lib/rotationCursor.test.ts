@@ -12,4 +12,7 @@ describe("indexForPosition", () => {
     expect(indexForPosition(97, 97)).toBe(0);
     expect(indexForPosition(100, 97)).toBe(3);
   });
+  it("throws rather than returning NaN when poolSize is 0", () => {
+    expect(() => indexForPosition(0, 0)).toThrow();
+  });
 });
