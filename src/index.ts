@@ -1,16 +1,30 @@
 import type { Env } from "./env";
 import { runCxWatch } from "./jobs/cxWatch";
-import { runLongWeekendScan } from "./jobs/longWeekendScanner";
-import { runWeekendTripScan } from "./jobs/weekendTripScanner";
+import { runHkgWatchTick } from "./jobs/hkgWatch";
+import { runWeekendRotationTick } from "./jobs/weekendRotation";
+
+export function hourToSlot(hour: number): "hkg" | "weekend" {
+  const slots: Record<number, "hkg" | "weekend"> = {
+    0: "weekend",
+    3: "weekend",
+    7: "weekend",
+    10: "weekend",
+    14: "weekend",
+    17: "hkg",
+    21: "hkg",
+  };
+  if (!(hour in slots)) throw new Error(`no slot configured for hour ${hour}`);
+  return slots[hour];
+}
 
 export default {
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const hour = new Date(controller.scheduledTime).getUTCHours();
+    const slot = hourToSlot(hour);
     ctx.waitUntil(
-      Promise.all([
-        runCxWatch(env).catch((err) => console.error("cxWatch failed", err)),
-        runLongWeekendScan(env).catch((err) => console.error("longWeekendScan failed", err)),
-        runWeekendTripScan(env).catch((err) => console.error("weekendTripScan failed", err)),
-      ]).then(() => undefined)
+      (slot === "hkg" ? runHkgWatchTick(env) : runWeekendRotationTick(env)).catch((err: unknown) =>
+        console.error(`${slot} tick failed`, err)
+      )
     );
   },
 
@@ -23,12 +37,12 @@ export default {
       await runCxWatch(env);
       return new Response("ok");
     }
-    if (url.pathname === "/run/long-weekend") {
-      await runLongWeekendScan(env);
+    if (url.pathname === "/run/hkg-watch") {
+      await runHkgWatchTick(env);
       return new Response("ok");
     }
-    if (url.pathname === "/run/weekend-trip") {
-      await runWeekendTripScan(env);
+    if (url.pathname === "/run/weekend-rotation") {
+      await runWeekendRotationTick(env);
       return new Response("ok");
     }
     return new Response("cheap-flights-tracker worker is running");
