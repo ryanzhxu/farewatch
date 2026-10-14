@@ -16,27 +16,22 @@ export const LONG_WEEKEND_SCAN = {
   origin: "YVR",
   destinations: ["YYZ", "YUL", "YHZ", "LAS", "LAX", "SFO", "PHX"],
   monthsAhead: 12,
-  trackNextN: 3,
+  trackNextN: 1,
   dealThresholdPct: 0.3,
 };
 
-// `visited: false` is the new-city bonus from the Oct 2026 handoff -- these are the
-// cities on the interest list, ranked above places already visited. YUL and LAS aren't
-// mentioned either way in that list, so they're left as visited:true (neutral, no bonus)
-// rather than guessing.
+// Trimmed to the 9 "new city" (visited: false) destinations only -- part of the
+// 2026-10 SerpApi-only, 7-calls/day budget rewrite. The previously-visited
+// destinations (LAS, LAX, SFO, YYZ, YUL, YHZ) were dropped so the shared
+// long-weekend + weekend-trip rotation pool stays small enough to cycle in a
+// few days at 5 calls/day; see docs/superpowers/specs/2026-10-12-flight-alert-upgrades-design.md.
 export const WEEKEND_TRIP_SCAN = {
   origin: "YVR",
   destinations: [
     // nearby (short-haul, no timezone gain -- a Friday-evening flight lands Friday
     // night, so only an early-Saturday departure avoids a Friday hotel):
-    { code: "LAS", city: "Las Vegas", visited: true, nearby: true },
-    { code: "LAX", city: "Los Angeles", visited: true, nearby: true },
-    { code: "SFO", city: "San Francisco", visited: true, nearby: true },
     { code: "PHX", city: "Phoenix", visited: false, nearby: true },
     // far (east/central -- a Friday-evening/red-eye departure naturally lands Saturday):
-    { code: "YYZ", city: "Toronto", visited: true, nearby: false },
-    { code: "YUL", city: "Montreal", visited: true, nearby: false },
-    { code: "YHZ", city: "Halifax", visited: true, nearby: false },
     { code: "BOS", city: "Boston", visited: false, nearby: false },
     { code: "ORD", city: "Chicago", visited: false, nearby: false },
     { code: "DCA", city: "Washington DC", visited: false, nearby: false },
@@ -46,12 +41,10 @@ export const WEEKEND_TRIP_SCAN = {
     { code: "ATL", city: "Atlanta", visited: false, nearby: false },
     { code: "DTW", city: "Detroit", visited: false, nearby: false },
   ],
-  // How many upcoming plain (no-leave) Friday->Sunday weekends to scan each run. Kept
-  // small on purpose: each weekend costs 1 search for "far" destinations and 2 (Friday-
-  // departure + Saturday-departure) for "nearby" ones, times 2 providers. At the current
-  // 11 far / 4 nearby split that's (11*1 + 4*2)*2 = 38 paid API calls per weekend scanned
-  // -- raise this only with your SerpApi/Ignav plan's call budget in mind.
-  weekendsAhead: 4,
+  // How many upcoming plain (no-leave) Friday->Sunday weekends to build into the
+  // rotation pool. Kept at 1 (just the next weekend) now that the app runs on a
+  // shared 7-calls/day budget rather than looping every destination every run.
+  weekendsAhead: 1,
   budgetCapCad: 350,
   dealThresholdPct: 0.3,
   // Must land Saturday without needing a Friday hotel night: either the outbound departs
@@ -63,7 +56,16 @@ export const WEEKEND_TRIP_SCAN = {
   saturdayDepartureCutoffHour: 8,
 };
 
+export const HKG_WATCH = {
+  origin: "YVR",
+  destination: "HKG",
+  anchorDate: "2026-10-13",
+  windowLengthDays: 97,
+  tripLengthDays: 14,
+};
+
 export const ALERTS = {
   fromEmail: "onboarding@resend.dev",
   toEmail: "owner@example.com",
+  maxAlertPriceCad: 400,
 };
