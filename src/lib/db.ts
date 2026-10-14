@@ -1,0 +1,73 @@
+import type { Env } from "../env";
+import type { FlightOffer } from "../types";
+
+export async function logPriceCheck(
+  env: Env,
+  jobType: string,
+  origin: string,
+  destination: string,
+  dateOut: string,
+  dateIn: string | undefined,
+  offer: FlightOffer,
+  matchedTarget: boolean
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO price_checks (job_type, origin, destination, date_out, date_in, source, flight_numbers, price, currency, matched_target, checked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      jobType,
+      origin,
+      destination,
+      dateOut,
+      dateIn ?? null,
+      offer.source,
+      JSON.stringify(offer.flightNumbers),
+      offer.price,
+      offer.currency,
+      matchedTarget ? 1 : 0,
+      new Date().toISOString()
+    )
+    .run();
+}
+
+export async function getRollingMedian(
+  env: Env,
+  origin: string,
+  destination: string,
+  sinceDays = 180
+): Promise<number | null> {
+  const since = new Date(Date.now() - sinceDays * 86400000).toISOString();
+  const { results } = await env.DB.prepare(
+    `SELECT price FROM price_checks WHERE origin = ? AND destination = ? AND checked_at >= ? ORDER BY price`
+  )
+    .bind(origin, destination, since)
+    .all<{ price: number }>();
+  if (!results.length) return null;
+  const mid = Math.floor(results.length / 2);
+  return results.length % 2 ? results[mid].price : (results[mid - 1].price + results[mid].price) / 2;
+}
+
+export async function alreadyAlerted(env: Env, dedupeKey: string): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT 1 FROM alerts_sent WHERE dedupe_key = ?`).bind(dedupeKey).first();
+  return !!row;
+}
+
+export async function recordAlert(
+  env: Env,
+  dedupeKey: string,
+  jobType: string,
+  origin: string,
+  destination: string,
+  dateOut: string,
+  dateIn: string | undefined,
+  price: number,
+  source: string
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO alerts_sent (dedupe_key, job_type, origin, destination, date_out, date_in, price, source, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(dedupeKey, jobType, origin, destination, dateOut, dateIn ?? null, price, source, new Date().toISOString())
+    .run();
+}
