@@ -1,7 +1,6 @@
 import type { Env } from "../env";
 import { CX_WATCH } from "../config";
 import { searchSerpApi } from "../providers/serpapi";
-import { searchIgnav } from "../providers/ignav";
 import { logPriceCheck, alreadyAlerted, recordAlert } from "../lib/db";
 import { sendAlert } from "../lib/email";
 import { addDays, toDateString } from "../lib/dates";
@@ -38,7 +37,6 @@ export async function runCxWatch(env: Env): Promise<void> {
 
       const results = await Promise.allSettled([
         searchSerpApi({ origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn }, env),
-        searchIgnav({ origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn }, env),
       ]);
 
       const offers = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
