@@ -3,29 +3,9 @@ import { runCxWatch } from "./jobs/cxWatch";
 import { runHkgWatchTick } from "./jobs/hkgWatch";
 import { runWeekendRotationTick } from "./jobs/weekendRotation";
 
-export function hourToSlot(hour: number): "hkg" | "weekend" {
-  const slots: Record<number, "hkg" | "weekend"> = {
-    0: "weekend",
-    3: "weekend",
-    7: "weekend",
-    10: "weekend",
-    14: "weekend",
-    17: "hkg",
-    21: "hkg",
-  };
-  if (!(hour in slots)) throw new Error(`no slot configured for hour ${hour}`);
-  return slots[hour];
-}
-
 export default {
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const hour = new Date(controller.scheduledTime).getUTCHours();
-    const slot = hourToSlot(hour);
-    ctx.waitUntil(
-      (slot === "hkg" ? runHkgWatchTick(env) : runWeekendRotationTick(env)).catch((err: unknown) =>
-        console.error(`${slot} tick failed`, err)
-      )
-    );
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runWeekendRotationTick(env).catch((err: unknown) => console.error("weekend_rotation tick failed", err)));
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {

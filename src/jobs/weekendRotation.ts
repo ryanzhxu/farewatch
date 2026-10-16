@@ -1,11 +1,17 @@
 import type { Env } from "../env";
-import { LONG_WEEKEND_SCAN, WEEKEND_TRIP_SCAN, ALERTS } from "../config";
+import { LONG_WEEKEND_SCAN, WEEKEND_TRIP_SCAN, SEARCH_WINDOW_END, ALERTS, CALLS_PER_TICK } from "../config";
 import { computeUpcomingLongWeekends } from "../lib/holidays";
 import { addDays, toDateString } from "../lib/dates";
-import { tryReserveCall } from "../lib/quota";
+import { reserveSerpApiCall } from "../lib/quota";
 import { consumeCursor } from "../lib/rotationCursor";
 import { searchSerpApi } from "../providers/serpapi";
-import { logPriceCheck, getRollingMedian, recordAlert } from "../lib/db";
+import {
+  logPriceCheck,
+  getRollingMedian,
+  recordAlert,
+  getPriorityProgressToday,
+  incrementPriorityProgressToday,
+} from "../lib/db";
 import { renderAlertEmail, sendAlert } from "../lib/email";
 import type { FlightOffer } from "../types";
 
@@ -25,47 +31,62 @@ interface Weekend {
   sunday: string;
 }
 
-function upcomingWeekends(from: Date, count: number): Weekend[] {
+function fridaysInWindow(from: Date, windowEnd: string): Weekend[] {
   const weekends: Weekend[] = [];
   let d = new Date(from);
   while (d.getUTCDay() !== 5) d = addDays(d, 1);
-  for (let i = 0; i < count; i++) {
-    const friday = addDays(d, i * 7);
+  const end = new Date(`${windowEnd}T00:00:00Z`);
+  while (d <= end) {
     weekends.push({
-      friday: toDateString(friday),
-      saturday: toDateString(addDays(friday, 1)),
-      sunday: toDateString(addDays(friday, 2)),
+      friday: toDateString(d),
+      saturday: toDateString(addDays(d, 1)),
+      sunday: toDateString(addDays(d, 2)),
     });
+    d = addDays(d, 7);
   }
   return weekends;
 }
 
-export function buildRotationPool(fromDate: Date): RotationCombo[] {
+// Every upcoming long weekend (Christmas, New Year's, etc.) within the search
+// window, x every long-weekend destination. "Most preferred" per the user --
+// no rotation needed here, the whole pool is meant to be checked every day.
+export function buildPriorityPool(fromDate: Date): RotationCombo[] {
   const pool: RotationCombo[] = [];
-
-  const nextLongWeekend = computeUpcomingLongWeekends(fromDate, LONG_WEEKEND_SCAN.monthsAhead).slice(
-    0,
-    LONG_WEEKEND_SCAN.trackNextN
-  )[0];
-  if (nextLongWeekend) {
+  const longWeekends = computeUpcomingLongWeekends(fromDate, LONG_WEEKEND_SCAN.monthsAhead).filter(
+    (lw) => lw.departDate <= SEARCH_WINDOW_END
+  );
+  for (const lw of longWeekends) {
     for (const dest of LONG_WEEKEND_SCAN.destinations) {
       pool.push({
-        comboId: `long_weekend:${dest}`,
+        comboId: `long_weekend:${dest}:${lw.departDate}`,
         jobType: "long_weekend",
         origin: LONG_WEEKEND_SCAN.origin,
         destination: dest,
-        dateOut: nextLongWeekend.departDate,
-        dateIn: nextLongWeekend.returnDate,
+        dateOut: lw.departDate,
+        dateIn: lw.returnDate,
       });
     }
   }
+  return pool;
+}
 
-  const weekends = upcomingWeekends(fromDate, WEEKEND_TRIP_SCAN.weekendsAhead);
+// Every ordinary (non-holiday) weekend within the search window, x every
+// weekend-trip destination. "Also acceptable" -- lower priority, still rotated
+// through via a persisted cursor since the pool is too big to check all at once.
+export function buildRegularPool(fromDate: Date): RotationCombo[] {
+  const pool: RotationCombo[] = [];
+  const priorityRanges = computeUpcomingLongWeekends(fromDate, LONG_WEEKEND_SCAN.monthsAhead)
+    .filter((lw) => lw.departDate <= SEARCH_WINDOW_END)
+    .map((lw) => ({ start: lw.departDate, end: lw.returnDate }));
+
+  const weekends = fridaysInWindow(fromDate, SEARCH_WINDOW_END).filter(
+    (w) => !priorityRanges.some((r) => r.start <= w.friday && w.friday <= r.end)
+  );
   for (const weekend of weekends) {
     for (const dest of WEEKEND_TRIP_SCAN.destinations) {
       if (dest.nearby) {
         pool.push({
-          comboId: `weekend_trip:${dest.code}:fri`,
+          comboId: `weekend_trip:${dest.code}:fri:${weekend.friday}`,
           jobType: "weekend_trip",
           origin: WEEKEND_TRIP_SCAN.origin,
           destination: dest.code,
@@ -73,7 +94,7 @@ export function buildRotationPool(fromDate: Date): RotationCombo[] {
           dateIn: weekend.sunday,
         });
         pool.push({
-          comboId: `weekend_trip:${dest.code}:sat`,
+          comboId: `weekend_trip:${dest.code}:sat:${weekend.friday}`,
           jobType: "weekend_trip",
           origin: WEEKEND_TRIP_SCAN.origin,
           destination: dest.code,
@@ -83,7 +104,7 @@ export function buildRotationPool(fromDate: Date): RotationCombo[] {
         });
       } else {
         pool.push({
-          comboId: `weekend_trip:${dest.code}`,
+          comboId: `weekend_trip:${dest.code}:${weekend.friday}`,
           jobType: "weekend_trip",
           origin: WEEKEND_TRIP_SCAN.origin,
           destination: dest.code,
@@ -93,8 +114,11 @@ export function buildRotationPool(fromDate: Date): RotationCombo[] {
       }
     }
   }
-
   return pool;
+}
+
+export function isPriorityTurn(priorityDoneToday: number, priorityPoolSize: number): boolean {
+  return priorityDoneToday < priorityPoolSize;
 }
 
 function hourOf(dateTimeStr: string | undefined): number | null {
@@ -146,18 +170,10 @@ async function sendRecap(env: Env, combo: RotationCombo, note: string): Promise<
   await sendAlert(env, subject, html);
 }
 
-export async function runWeekendRotationTick(env: Env): Promise<void> {
-  if (!(await tryReserveCall(env))) return;
-
-  const pool = buildRotationPool(new Date());
-  if (pool.length === 0) return; // nothing to search this tick
-
-  const index = await consumeCursor(env, "weekend_rotation", pool.length);
-  const combo = pool[index];
-
+async function processCombo(env: Env, combo: RotationCombo, apiKey: string): Promise<void> {
   const offers = await searchSerpApi(
     { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
-    env
+    apiKey
   ).catch((err) => {
     console.error(`${combo.comboId} search failed for ${combo.dateOut}-${combo.dateIn}`, err);
     return [];
@@ -228,4 +244,29 @@ async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffe
     medianPrice: median ?? undefined,
   });
   await sendAlert(env, subject, html);
+}
+
+async function runOneUnit(env: Env, apiKey: string): Promise<void> {
+  const now = new Date();
+  const priorityPool = buildPriorityPool(now);
+  const priorityDoneToday = await getPriorityProgressToday(env);
+
+  if (isPriorityTurn(priorityDoneToday, priorityPool.length)) {
+    await incrementPriorityProgressToday(env);
+    await processCombo(env, priorityPool[priorityDoneToday], apiKey);
+    return;
+  }
+
+  const regularPool = buildRegularPool(now);
+  if (regularPool.length === 0) return;
+  const index = await consumeCursor(env, "weekend_rotation", regularPool.length);
+  await processCombo(env, regularPool[index], apiKey);
+}
+
+export async function runWeekendRotationTick(env: Env): Promise<void> {
+  for (let i = 0; i < CALLS_PER_TICK; i++) {
+    const apiKey = await reserveSerpApiCall(env);
+    if (!apiKey) return; // every account's daily budget is exhausted
+    await runOneUnit(env, apiKey);
+  }
 }
