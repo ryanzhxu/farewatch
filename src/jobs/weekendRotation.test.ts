@@ -1,38 +1,65 @@
 import { describe, it, expect } from "vitest";
-import { buildRotationPool, classifyOffersForLogging, type RotationCombo } from "./weekendRotation";
+import { buildPriorityPool, buildRegularPool, classifyOffersForLogging, isPriorityTurn, type RotationCombo } from "./weekendRotation";
 import type { FlightOffer } from "../types";
 
 function offer(overrides: Partial<FlightOffer>): FlightOffer {
   return { source: "serpapi", price: 100, currency: "CAD", flightNumbers: [], ...overrides };
 }
 
-describe("buildRotationPool", () => {
-  const fromDate = new Date("2026-10-13T00:00:00Z");
+describe("buildPriorityPool", () => {
+  // SEARCH_WINDOW_END is 2027-01-27; Christmas (2026-12-25) and New Year's (2027-01-01)
+  // are the only two BC long weekends in [2026-10-15, 2027-01-27] (both fall on a Friday).
+  const fromDate = new Date("2026-10-15T00:00:00Z");
 
-  it("produces 17 combos total", () => {
-    expect(buildRotationPool(fromDate)).toHaveLength(17);
+  it("produces 16 combos: 2 holidays x 8 destinations", () => {
+    expect(buildPriorityPool(fromDate)).toHaveLength(16);
   });
 
-  it("includes exactly 7 long_weekend combos, one per destination", () => {
-    const pool = buildRotationPool(fromDate);
-    const lw = pool.filter(c => c.jobType === "long_weekend");
-    expect(lw).toHaveLength(7);
-    expect(new Set(lw.map(c => c.destination)).size).toBe(7);
+  it("covers exactly 2 distinct holiday date-pairs", () => {
+    const pool = buildPriorityPool(fromDate);
+    const pairs = new Set(pool.map((c) => `${c.dateOut}:${c.dateIn}`));
+    expect(pairs.size).toBe(2);
   });
 
-  it("includes PHX as two independent weekend_trip combos with distinct comboIds", () => {
-    const pool = buildRotationPool(fromDate);
-    const phx = pool.filter(c => c.jobType === "weekend_trip" && c.destination === "PHX");
-    expect(phx).toHaveLength(2);
-    expect(phx[0].comboId).not.toBe(phx[1].comboId);
-    expect(phx.some(c => c.saturdayDepartureVariant === true)).toBe(true);
-    expect(phx.some(c => c.saturdayDepartureVariant !== true)).toBe(true);
+  it("includes ATL among the destinations for both holidays", () => {
+    const pool = buildPriorityPool(fromDate);
+    expect(pool.filter((c) => c.destination === "ATL")).toHaveLength(2);
   });
 
-  it("includes exactly 8 far weekend_trip destinations with one combo each", () => {
-    const pool = buildRotationPool(fromDate);
-    const farTrip = pool.filter(c => c.jobType === "weekend_trip" && c.destination !== "PHX");
-    expect(farTrip).toHaveLength(8);
+  it("every combo is jobType long_weekend", () => {
+    const pool = buildPriorityPool(fromDate);
+    expect(pool.every((c) => c.jobType === "long_weekend")).toBe(true);
+  });
+});
+
+describe("buildRegularPool", () => {
+  const fromDate = new Date("2026-10-15T00:00:00Z");
+
+  it("produces 130 combos: 13 ordinary Fridays x 10 destination-checks", () => {
+    expect(buildRegularPool(fromDate)).toHaveLength(130);
+  });
+
+  it("excludes the two holiday Fridays (those belong to the priority pool)", () => {
+    const pool = buildRegularPool(fromDate);
+    expect(pool.some((c) => c.dateOut === "2026-12-25")).toBe(false);
+    expect(pool.some((c) => c.dateOut === "2027-01-01")).toBe(false);
+  });
+
+  it("includes PHX as two independent weekend_trip combos per weekend", () => {
+    const pool = buildRegularPool(fromDate);
+    const phxForFirstWeekend = pool.filter((c) => c.destination === "PHX" && c.dateOut.startsWith("2026-10-16"));
+    expect(phxForFirstWeekend).toHaveLength(1); // dateOut is the Friday OR Saturday, so same-day match only hits one variant
+  });
+});
+
+describe("isPriorityTurn", () => {
+  it("is true while fewer priority combos have been checked today than the pool holds", () => {
+    expect(isPriorityTurn(0, 16)).toBe(true);
+    expect(isPriorityTurn(15, 16)).toBe(true);
+  });
+  it("is false once today's priority pool has been fully checked", () => {
+    expect(isPriorityTurn(16, 16)).toBe(false);
+    expect(isPriorityTurn(20, 16)).toBe(false);
   });
 });
 

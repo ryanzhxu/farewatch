@@ -48,6 +48,20 @@ export async function getRollingMedian(
   return results.length % 2 ? results[mid].price : (results[mid - 1].price + results[mid].price) / 2;
 }
 
+export async function getPriorityProgressToday(env: Env): Promise<number> {
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await env.DB.prepare(`SELECT checked_count FROM priority_progress WHERE day = ?`)
+    .bind(day)
+    .first<{ checked_count: number }>();
+  return row?.checked_count ?? 0;
+}
+
+export async function incrementPriorityProgressToday(env: Env): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare(`INSERT OR IGNORE INTO priority_progress (day, checked_count) VALUES (?, 0)`).bind(day).run();
+  await env.DB.prepare(`UPDATE priority_progress SET checked_count = checked_count + 1 WHERE day = ?`).bind(day).run();
+}
+
 export async function alreadyAlerted(env: Env, dedupeKey: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT 1 FROM alerts_sent WHERE dedupe_key = ?`).bind(dedupeKey).first();
   return !!row;

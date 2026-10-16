@@ -12,11 +12,14 @@ export const CX_WATCH = {
   candidatesPerWindow: 4,
 };
 
+// Shared end of the current search campaign -- both pools below only enumerate
+// weekends/long-weekends up to this date. 2026-10-15 "now" through this date.
+export const SEARCH_WINDOW_END = "2027-01-27";
+
 export const LONG_WEEKEND_SCAN = {
   origin: "YVR",
-  destinations: ["YYZ", "YUL", "YHZ", "LAS", "LAX", "SFO", "PHX"],
+  destinations: ["YYZ", "YUL", "YHZ", "LAS", "LAX", "SFO", "PHX", "ATL"],
   monthsAhead: 12,
-  trackNextN: 1,
   dealThresholdPct: 0.3,
 };
 
@@ -24,7 +27,7 @@ export const LONG_WEEKEND_SCAN = {
 // 2026-10 SerpApi-only, 7-calls/day budget rewrite. The previously-visited
 // destinations (LAS, LAX, SFO, YYZ, YUL, YHZ) were dropped so the shared
 // long-weekend + weekend-trip rotation pool stays small enough to cycle in a
-// few days at 5 calls/day; see docs/superpowers/specs/2026-10-12-flight-alert-upgrades-design.md.
+// few days; see docs/superpowers/specs/2026-10-12-flight-alert-upgrades-design.md.
 export const WEEKEND_TRIP_SCAN = {
   origin: "YVR",
   destinations: [
@@ -41,10 +44,6 @@ export const WEEKEND_TRIP_SCAN = {
     { code: "ATL", city: "Atlanta", visited: false, nearby: false },
     { code: "DTW", city: "Detroit", visited: false, nearby: false },
   ],
-  // How many upcoming plain (no-leave) Friday->Sunday weekends to build into the
-  // rotation pool. Kept at 1 (just the next weekend) now that the app runs on a
-  // shared 7-calls/day budget rather than looping every destination every run.
-  weekendsAhead: 1,
   budgetCapCad: 350,
   dealThresholdPct: 0.3,
   // Must land Saturday without needing a Friday hotel night: either the outbound departs
@@ -66,6 +65,12 @@ export const HKG_WATCH = {
 
 export const ALERTS = {
   fromEmail: "onboarding@resend.dev",
-  toEmail: "ryan.xu282@gmail.com",
+  toEmail: "ryanxu.dev@gmail.com",
   maxAlertPriceCad: 400,
 };
+
+// 3 SerpApi free-tier accounts, 7/day each (250/month, with margin) = 21/day total.
+export const CALLS_PER_ACCOUNT_PER_DAY = 7;
+export const SERPAPI_ACCOUNT_COUNT = 3;
+// 21 calls/day spread across the existing 7 cron fires/day.
+export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / 7;

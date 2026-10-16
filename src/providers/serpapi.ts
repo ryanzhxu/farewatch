@@ -1,9 +1,8 @@
-import type { Env } from "../env";
 import type { FlightOffer, SearchParams } from "../types";
 
 const ENDPOINT = "https://serpapi.com/search.json";
 
-export async function searchSerpApi(params: SearchParams, env: Env): Promise<FlightOffer[]> {
+export async function searchSerpApi(params: SearchParams, apiKey: string): Promise<FlightOffer[]> {
   const url = new URL(ENDPOINT);
   url.searchParams.set("engine", "google_flights");
   url.searchParams.set("departure_id", params.origin);
@@ -17,7 +16,7 @@ export async function searchSerpApi(params: SearchParams, env: Env): Promise<Fli
   }
   url.searchParams.set("currency", params.currency ?? "CAD");
   url.searchParams.set("hl", "en");
-  url.searchParams.set("api_key", env.SERPAPI_KEY);
+  url.searchParams.set("api_key", apiKey);
 
   const res = await fetch(url.toString());
   if (!res.ok) {

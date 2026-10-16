@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { HKG_WATCH, ALERTS } from "../config";
-import { tryReserveCall } from "../lib/quota";
+import { reserveSerpApiCall } from "../lib/quota";
 import { consumeCursor } from "../lib/rotationCursor";
 import { searchSerpApi } from "../providers/serpapi";
 import { logPriceCheck, recordAlert } from "../lib/db";
@@ -29,14 +29,15 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
   const windowLengthDays = hkgWindowLengthDays(today, HKG_WATCH.lastOutboundDate);
   if (windowLengthDays <= 0) return; // season's search window has closed
 
-  if (!(await tryReserveCall(env))) return;
+  const apiKey = await reserveSerpApiCall(env);
+  if (!apiKey) return;
 
   const position = await consumeCursor(env, "hkg_watch", windowLengthDays);
   const { dateOut, dateIn } = computeHkgCandidateDate(today, position, windowLengthDays, HKG_WATCH.tripLengthDays);
 
   const offers = await searchSerpApi(
     { origin: HKG_WATCH.origin, destination: HKG_WATCH.destination, dateOut, dateIn },
-    env
+    apiKey
   ).catch((err) => {
     console.error(`hkg_watch search failed for ${dateOut}-${dateIn}`, err);
     return [];
