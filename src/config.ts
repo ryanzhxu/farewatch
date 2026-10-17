@@ -26,17 +26,21 @@ export const LONG_WEEKEND_SCAN = {
   excludedDepartDates: ["2026-12-24"],
 };
 
-// Trimmed to the 9 "new city" (visited: false) destinations only -- part of the
-// 2026-10 SerpApi-only, 7-calls/day budget rewrite. The previously-visited
-// destinations (LAS, LAX, SFO, YYZ, YUL, YHZ) were dropped so the shared
-// long-weekend + weekend-trip rotation pool stays small enough to cycle in a
-// few days; see docs/superpowers/specs/2026-10-12-flight-alert-upgrades-design.md.
+// Originally trimmed to the 9 "new city" (visited: false) destinations only, as part
+// of the 2026-10 SerpApi-only, 7-calls/day budget rewrite -- see
+// docs/superpowers/specs/2026-10-12-flight-alert-upgrades-design.md. The 6
+// previously-visited destinations (LAS, LAX, SFO, YYZ, YUL, YHZ) were restored on
+// 2026-10-17 once excluding the already-booked Christmas long weekend freed up
+// priority-pool budget for the shared regular rotation.
 export const WEEKEND_TRIP_SCAN = {
   origin: "YVR",
   destinations: [
     // nearby (short-haul, no timezone gain -- a Friday-evening flight lands Friday
     // night, so only an early-Saturday departure avoids a Friday hotel):
     { code: "PHX", city: "Phoenix", visited: false, nearby: true },
+    { code: "LAS", city: "Las Vegas", visited: true, nearby: true },
+    { code: "LAX", city: "Los Angeles", visited: true, nearby: true },
+    { code: "SFO", city: "San Francisco", visited: true, nearby: true },
     // far (east/central -- a Friday-evening/red-eye departure naturally lands Saturday):
     { code: "BOS", city: "Boston", visited: false, nearby: false },
     { code: "ORD", city: "Chicago", visited: false, nearby: false },
@@ -46,6 +50,9 @@ export const WEEKEND_TRIP_SCAN = {
     { code: "MSY", city: "New Orleans", visited: false, nearby: false },
     { code: "ATL", city: "Atlanta", visited: false, nearby: false },
     { code: "DTW", city: "Detroit", visited: false, nearby: false },
+    { code: "YYZ", city: "Toronto", visited: true, nearby: false },
+    { code: "YUL", city: "Montreal", visited: true, nearby: false },
+    { code: "YHZ", city: "Halifax", visited: true, nearby: false },
   ],
   budgetCapCad: 350,
   dealThresholdPct: 0.3,
