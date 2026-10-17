@@ -9,21 +9,28 @@ function offer(overrides: Partial<FlightOffer>): FlightOffer {
 describe("buildPriorityPool", () => {
   // SEARCH_WINDOW_END is 2027-01-27; Christmas (2026-12-25) and New Year's (2027-01-01)
   // are the only two BC long weekends in [2026-10-15, 2027-01-27] (both fall on a Friday).
+  // Christmas (departDate 2026-12-24) is excluded via LONG_WEEKEND_SCAN.excludedDepartDates
+  // -- already booked independently, so only New Year's remains.
   const fromDate = new Date("2026-10-15T00:00:00Z");
 
-  it("produces 16 combos: 2 holidays x 8 destinations", () => {
-    expect(buildPriorityPool(fromDate)).toHaveLength(16);
+  it("produces 8 combos: 1 holiday x 8 destinations", () => {
+    expect(buildPriorityPool(fromDate)).toHaveLength(8);
   });
 
-  it("covers exactly 2 distinct holiday date-pairs", () => {
+  it("covers exactly 1 distinct holiday date-pair", () => {
     const pool = buildPriorityPool(fromDate);
     const pairs = new Set(pool.map((c) => `${c.dateOut}:${c.dateIn}`));
-    expect(pairs.size).toBe(2);
+    expect(pairs.size).toBe(1);
   });
 
-  it("includes ATL among the destinations for both holidays", () => {
+  it("includes ATL among the destinations for the remaining holiday", () => {
     const pool = buildPriorityPool(fromDate);
-    expect(pool.filter((c) => c.destination === "ATL")).toHaveLength(2);
+    expect(pool.filter((c) => c.destination === "ATL")).toHaveLength(1);
+  });
+
+  it("never schedules the excluded (already-booked) Christmas dates", () => {
+    const pool = buildPriorityPool(fromDate);
+    expect(pool.some((c) => c.dateOut === "2026-12-24")).toBe(false);
   });
 
   it("every combo is jobType long_weekend", () => {
