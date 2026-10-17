@@ -242,6 +242,7 @@ async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffe
     isDeal,
     dealPct: median !== null ? Math.round(dropPct * 100) : undefined,
     medianPrice: median ?? undefined,
+    rawOffer: cheapest.raw,
   });
   await sendAlert(env, subject, html);
 }

@@ -87,6 +87,7 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
     price: cheapest.price,
     source: cheapest.source,
     isDeal,
+    rawOffer: cheapest.raw,
   });
   await sendAlert(env, subject, html);
 }

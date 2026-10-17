@@ -3,7 +3,7 @@ import { CX_WATCH } from "../config";
 import { searchSerpApi } from "../providers/serpapi";
 import { reserveSerpApiCall } from "../lib/quota";
 import { logPriceCheck, alreadyAlerted, recordAlert } from "../lib/db";
-import { sendAlert } from "../lib/email";
+import { sendAlert, escapeHtml } from "../lib/email";
 import { addDays, toDateString } from "../lib/dates";
 
 function candidateDatesForWindow(
@@ -68,7 +68,11 @@ export async function runCxWatch(env: Env): Promise<void> {
            <li>Depart: ${dateOut}</li>
            <li>Return: ${dateIn}</li>
            <li>Price: $${cheapest.price} ${cheapest.currency} (source: ${cheapest.source})</li>
-         </ul>`
+         </ul>
+         <details>
+           <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full SerpApi flight data</summary>
+           <pre style="margin:10px 0 0 0; padding:12px; background-color:#f0ece2; border-radius:4px; font-size:11px; line-height:1.5; color:#5a5346; white-space:pre-wrap; word-break:break-word;">${escapeHtml(JSON.stringify(cheapest.raw, null, 2))}</pre>
+         </details>`
       );
       await recordAlert(
         env,
