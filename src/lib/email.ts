@@ -13,10 +13,15 @@ export interface AlertEmailFields {
   dealPct?: number;
   medianPrice?: number;
   note?: string;
+  rawOffer?: unknown;
+}
+
+export function escapeHtml(str: string): string {
+  return str.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string);
 }
 
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
-  const { jobLabel, origin, destination, dateOut, dateIn, price, source, isDeal, dealPct, medianPrice, note } = fields;
+  const { jobLabel, origin, destination, dateOut, dateIn, price, source, isDeal, dealPct, medianPrice, note, rawOffer } = fields;
 
   const subject = note
     ? `Checked: ${jobLabel} — ${note}`
@@ -64,6 +69,17 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
               </td>
             </tr>
           </table>
+        </td>
+      </tr>`
+    : "";
+
+  const rawBlock = rawOffer
+    ? `<tr>
+        <td style="padding:22px 8px 0 8px; font-family:Arial, Helvetica, sans-serif;">
+          <details>
+            <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full SerpApi flight data</summary>
+            <pre style="margin:10px 0 0 0; padding:12px; background-color:#f0ece2; border-radius:4px; font-size:11px; line-height:1.5; color:#5a5346; white-space:pre-wrap; word-break:break-word;">${escapeHtml(JSON.stringify(rawOffer, null, 2))}</pre>
+          </details>
         </td>
       </tr>`
     : "";
@@ -123,6 +139,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           </td>
         </tr>
         ${cta}
+        ${rawBlock}
         <tr>
           <td style="padding:28px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; color:#a39c8c; font-size:12px; line-height:1.6;">
             Tracked automatically by your personal flight deal watcher. Fares and availability can change quickly.
