@@ -42,8 +42,8 @@ describe("buildPriorityPool", () => {
 describe("buildRegularPool", () => {
   const fromDate = new Date("2026-10-15T00:00:00Z");
 
-  it("produces 130 combos: 13 ordinary Fridays x 10 destination-checks", () => {
-    expect(buildRegularPool(fromDate)).toHaveLength(130);
+  it("produces 247 combos: 13 ordinary Fridays x 19 destination-checks", () => {
+    expect(buildRegularPool(fromDate)).toHaveLength(247);
   });
 
   it("excludes the two holiday Fridays (those belong to the priority pool)", () => {
