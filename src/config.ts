@@ -58,6 +58,14 @@ export const WEEKEND_TRIP_SCAN = {
   saturdayDepartureCutoffHour: 8,
 };
 
+// Paused 2026-10-17 at user's request. Not currently cron-wired anyway (scheduled()
+// in src/index.ts only calls runWeekendRotationTick), but these guard the manual
+// /run/cx-watch and /run/hkg-watch endpoints too. Flip back to false to resume.
+export const JOB_PAUSED = {
+  cxWatch: true,
+  hkgWatch: true,
+};
+
 export const HKG_WATCH = {
   origin: "YVR",
   destination: "HKG",
