@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { HKG_WATCH, ALERTS } from "../config";
+import { HKG_WATCH, ALERTS, JOB_PAUSED } from "../config";
 import { reserveSerpApiCall } from "../lib/quota";
 import { consumeCursor } from "../lib/rotationCursor";
 import { searchSerpApi } from "../providers/serpapi";
@@ -25,6 +25,7 @@ export function computeHkgCandidateDate(
 }
 
 export async function runHkgWatchTick(env: Env): Promise<void> {
+  if (JOB_PAUSED.hkgWatch) return;
   const today = toDateString(new Date());
   const windowLengthDays = hkgWindowLengthDays(today, HKG_WATCH.lastOutboundDate);
   if (windowLengthDays <= 0) return; // season's search window has closed

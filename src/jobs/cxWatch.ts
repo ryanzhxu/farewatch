@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { CX_WATCH } from "../config";
+import { CX_WATCH, JOB_PAUSED } from "../config";
 import { searchSerpApi } from "../providers/serpapi";
 import { reserveSerpApiCall } from "../lib/quota";
 import { logPriceCheck, alreadyAlerted, recordAlert } from "../lib/db";
@@ -28,6 +28,7 @@ function candidateDatesForWindow(
 }
 
 export async function runCxWatch(env: Env): Promise<void> {
+  if (JOB_PAUSED.cxWatch) return;
   const now = new Date();
   const year = now.getUTCFullYear();
 
