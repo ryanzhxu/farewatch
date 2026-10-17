@@ -21,6 +21,9 @@ export const LONG_WEEKEND_SCAN = {
   destinations: ["YYZ", "YUL", "YHZ", "LAS", "LAX", "SFO", "PHX", "ATL"],
   monthsAhead: 12,
   dealThresholdPct: 0.3,
+  // Already booked independently (dec24-27) -- drop from the priority pool so no
+  // further SerpApi calls are spent re-checking a trip that's no longer searchable.
+  excludedDepartDates: ["2026-12-24"],
 };
 
 // Trimmed to the 9 "new city" (visited: false) destinations only -- part of the

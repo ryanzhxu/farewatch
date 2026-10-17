@@ -53,7 +53,7 @@ function fridaysInWindow(from: Date, windowEnd: string): Weekend[] {
 export function buildPriorityPool(fromDate: Date): RotationCombo[] {
   const pool: RotationCombo[] = [];
   const longWeekends = computeUpcomingLongWeekends(fromDate, LONG_WEEKEND_SCAN.monthsAhead).filter(
-    (lw) => lw.departDate <= SEARCH_WINDOW_END
+    (lw) => lw.departDate <= SEARCH_WINDOW_END && !LONG_WEEKEND_SCAN.excludedDepartDates.includes(lw.departDate)
   );
   for (const lw of longWeekends) {
     for (const dest of LONG_WEEKEND_SCAN.destinations) {
