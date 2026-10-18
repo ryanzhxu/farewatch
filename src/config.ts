@@ -18,7 +18,7 @@ export const SEARCH_WINDOW_END = "2027-01-27";
 
 export const LONG_WEEKEND_SCAN = {
   origin: "YVR",
-  destinations: ["YYZ", "YUL", "YHZ", "LAS", "LAX", "SFO", "PHX", "ATL"],
+  destinations: ["YYZ", "YUL", "LAS", "LAX", "SFO", "ATL"],
   monthsAhead: 12,
   dealThresholdPct: 0.3,
   // Already booked independently (dec24-27) -- drop from the priority pool so no
@@ -37,9 +37,8 @@ export const WEEKEND_TRIP_SCAN = {
   destinations: [
     // nearby (short-haul, no timezone gain -- a Friday-evening flight lands Friday
     // night, so only an early-Saturday departure avoids a Friday hotel):
-    { code: "PHX", city: "Phoenix", visited: false, nearby: true },
     { code: "LAS", city: "Las Vegas", visited: true, nearby: true },
-    { code: "LAX", city: "Los Angeles", visited: true, nearby: true },
+    { code: "LAX", city: "Los Angeles", visited: false, nearby: true },
     { code: "SFO", city: "San Francisco", visited: true, nearby: true },
     // far (east/central -- a Friday-evening/red-eye departure naturally lands Saturday):
     { code: "BOS", city: "Boston", visited: false, nearby: false },
@@ -47,15 +46,15 @@ export const WEEKEND_TRIP_SCAN = {
     { code: "DCA", city: "Washington DC", visited: false, nearby: false },
     { code: "PHL", city: "Philadelphia", visited: false, nearby: false },
     { code: "IAH", city: "Houston", visited: false, nearby: false },
-    { code: "MSY", city: "New Orleans", visited: false, nearby: false },
     { code: "ATL", city: "Atlanta", visited: false, nearby: false },
     { code: "DTW", city: "Detroit", visited: false, nearby: false },
     { code: "YYZ", city: "Toronto", visited: true, nearby: false },
     { code: "YUL", city: "Montreal", visited: true, nearby: false },
-    { code: "YHZ", city: "Halifax", visited: true, nearby: false },
   ],
   budgetCapCad: 350,
   dealThresholdPct: 0.3,
+  // Skip this weekend entirely -- user asked to ignore it and resume from the week after.
+  excludedFridays: ["2026-10-23"],
   // Must land Saturday without needing a Friday hotel night: either the outbound departs
   // Friday and arrives Saturday (redeye / long-layover multi-stop, common on east/central
   // routes once time-zone gain is factored in), or it departs Saturday itself before this
