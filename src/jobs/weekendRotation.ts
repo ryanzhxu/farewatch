@@ -80,7 +80,9 @@ export function buildRegularPool(fromDate: Date): RotationCombo[] {
     .map((lw) => ({ start: lw.departDate, end: lw.returnDate }));
 
   const weekends = fridaysInWindow(fromDate, SEARCH_WINDOW_END).filter(
-    (w) => !priorityRanges.some((r) => r.start <= w.friday && w.friday <= r.end)
+    (w) =>
+      !priorityRanges.some((r) => r.start <= w.friday && w.friday <= r.end) &&
+      !WEEKEND_TRIP_SCAN.excludedFridays.includes(w.friday)
   );
   for (const weekend of weekends) {
     for (const dest of WEEKEND_TRIP_SCAN.destinations) {
@@ -242,7 +244,6 @@ async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffe
     isDeal,
     dealPct: median !== null ? Math.round(dropPct * 100) : undefined,
     medianPrice: median ?? undefined,
-    rawOffer: cheapest.raw,
   });
   await sendAlert(env, subject, html);
 }

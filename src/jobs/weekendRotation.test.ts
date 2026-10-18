@@ -13,8 +13,8 @@ describe("buildPriorityPool", () => {
   // -- already booked independently, so only New Year's remains.
   const fromDate = new Date("2026-10-15T00:00:00Z");
 
-  it("produces 8 combos: 1 holiday x 8 destinations", () => {
-    expect(buildPriorityPool(fromDate)).toHaveLength(8);
+  it("produces 6 combos: 1 holiday x 6 destinations", () => {
+    expect(buildPriorityPool(fromDate)).toHaveLength(6);
   });
 
   it("covers exactly 1 distinct holiday date-pair", () => {
@@ -42,8 +42,8 @@ describe("buildPriorityPool", () => {
 describe("buildRegularPool", () => {
   const fromDate = new Date("2026-10-15T00:00:00Z");
 
-  it("produces 247 combos: 13 ordinary Fridays x 19 destination-checks", () => {
-    expect(buildRegularPool(fromDate)).toHaveLength(247);
+  it("produces 180 combos: 12 ordinary Fridays x 15 destination-checks", () => {
+    expect(buildRegularPool(fromDate)).toHaveLength(180);
   });
 
   it("excludes the two holiday Fridays (those belong to the priority pool)", () => {
@@ -52,10 +52,15 @@ describe("buildRegularPool", () => {
     expect(pool.some((c) => c.dateOut === "2027-01-01")).toBe(false);
   });
 
-  it("includes PHX as two independent weekend_trip combos per weekend", () => {
+  it("excludes the 2026-10-23 weekend entirely", () => {
     const pool = buildRegularPool(fromDate);
-    const phxForFirstWeekend = pool.filter((c) => c.destination === "PHX" && c.dateOut.startsWith("2026-10-16"));
-    expect(phxForFirstWeekend).toHaveLength(1); // dateOut is the Friday OR Saturday, so same-day match only hits one variant
+    expect(pool.some((c) => c.dateOut === "2026-10-23" || c.dateOut === "2026-10-24")).toBe(false);
+  });
+
+  it("includes LAX as two independent weekend_trip combos per weekend", () => {
+    const pool = buildRegularPool(fromDate);
+    const laxForFirstWeekend = pool.filter((c) => c.destination === "LAX" && c.dateOut.startsWith("2026-10-16"));
+    expect(laxForFirstWeekend).toHaveLength(1); // dateOut is the Friday OR Saturday, so same-day match only hits one variant
   });
 });
 
