@@ -83,7 +83,7 @@ export const HKG_WATCH = {
 
 export const ALERTS = {
   fromEmail: "onboarding@resend.dev",
-  toEmail: "owner@example.com",
+  toEmail: "owner-alt@example.com",
   maxAlertPriceCad: 400,
 };
 
