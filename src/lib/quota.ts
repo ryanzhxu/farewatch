@@ -1,7 +1,14 @@
 import type { Env } from "../env";
 import { CALLS_PER_ACCOUNT_PER_DAY } from "../config";
+import { searchSerpApi, SerpApiQuotaExhaustedError } from "../providers/serpapi";
+import type { SearchParams, SerpApiSearchResult } from "../types";
 
 interface Account {
+  name: string;
+  key: string;
+}
+
+export interface SerpApiReservation {
   name: string;
   key: string;
 }
@@ -15,12 +22,19 @@ function accounts(env: Env): Account[] {
 }
 
 // Tries each SerpApi account in order, reserving one call against whichever
-// account still has budget left today. Returns that account's API key, or
-// null once every account's daily cap is spent.
-export async function reserveSerpApiCall(env: Env): Promise<string | null> {
+// account still has budget left today. Skips any account already marked
+// exhausted (see markAccountExhausted) even if its local daily counter hasn't
+// hit CALLS_PER_ACCOUNT_PER_DAY yet. Returns that account's reservation, or
+// null once every account is exhausted or spent for the day.
+export async function reserveSerpApiCall(env: Env): Promise<SerpApiReservation | null> {
   const day = new Date().toISOString().slice(0, 10);
 
   for (const { name, key } of accounts(env)) {
+    const exhausted = await env.DB.prepare(`SELECT 1 FROM account_exhausted WHERE day = ? AND account = ?`)
+      .bind(day, name)
+      .first();
+    if (exhausted) continue;
+
     await env.DB.prepare(`INSERT OR IGNORE INTO call_budget_accounts (day, account, calls_used) VALUES (?, ?, 0)`)
       .bind(day, name)
       .run();
@@ -31,8 +45,46 @@ export async function reserveSerpApiCall(env: Env): Promise<string | null> {
       .bind(day, name, CALLS_PER_ACCOUNT_PER_DAY)
       .run();
 
-    if (result.meta.changes > 0) return key;
+    if (result.meta.changes > 0) return { name, key };
   }
 
   return null;
+}
+
+// Marks an account as out of real SerpApi quota for the rest of today, so
+// reserveSerpApiCall stops routing to it. Scoped to "today" (not sticky past
+// midnight) since a mid-cycle-exhausted account should get a fresh probe each
+// day rather than staying blacklisted until someone remembers to clear it.
+export async function markAccountExhausted(env: Env, account: string): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare(`INSERT OR IGNORE INTO account_exhausted (day, account) VALUES (?, ?)`).bind(day, account).run();
+}
+
+// Performs one SerpApi search using `reservation`, falling through to the next
+// available account (and marking the current one exhausted) if SerpApi
+// reports it's actually out of searches -- so a single dead account doesn't
+// waste the whole call the way a plain try/catch would.
+export async function searchWithRetry(
+  env: Env,
+  params: SearchParams,
+  reservation: SerpApiReservation,
+  logLabel: string
+): Promise<SerpApiSearchResult> {
+  let current = reservation;
+  for (;;) {
+    try {
+      return await searchSerpApi(params, current.key);
+    } catch (err) {
+      if (err instanceof SerpApiQuotaExhaustedError) {
+        console.error(`account ${current.name} out of searches, falling through: ${err.message}`);
+        await markAccountExhausted(env, current.name);
+        const next = await reserveSerpApiCall(env);
+        if (!next) return { offers: [] };
+        current = next;
+        continue;
+      }
+      console.error(`${logLabel} search failed`, err);
+      return { offers: [] };
+    }
+  }
 }

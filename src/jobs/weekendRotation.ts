@@ -2,9 +2,8 @@ import type { Env } from "../env";
 import { LONG_WEEKEND_SCAN, WEEKEND_TRIP_SCAN, SEARCH_WINDOW_END, ALERTS, CALLS_PER_TICK } from "../config";
 import { computeUpcomingLongWeekends } from "../lib/holidays";
 import { addDays, toDateString } from "../lib/dates";
-import { reserveSerpApiCall } from "../lib/quota";
+import { reserveSerpApiCall, searchWithRetry, type SerpApiReservation } from "../lib/quota";
 import { consumeCursor } from "../lib/rotationCursor";
-import { searchSerpApi } from "../providers/serpapi";
 import {
   logPriceCheck,
   getRollingMedian,
@@ -13,7 +12,7 @@ import {
   incrementPriorityProgressToday,
 } from "../lib/db";
 import { renderAlertEmail, sendAlert } from "../lib/email";
-import type { FlightOffer } from "../types";
+import type { FlightOffer, PriceInsights } from "../types";
 
 export interface RotationCombo {
   comboId: string;
@@ -172,14 +171,13 @@ async function sendRecap(env: Env, combo: RotationCombo, note: string): Promise<
   await sendAlert(env, subject, html);
 }
 
-async function processCombo(env: Env, combo: RotationCombo, apiKey: string): Promise<void> {
-  const offers = await searchSerpApi(
+async function processCombo(env: Env, combo: RotationCombo, reservation: SerpApiReservation): Promise<void> {
+  const { offers, priceInsights } = await searchWithRetry(
+    env,
     { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
-    apiKey
-  ).catch((err) => {
-    console.error(`${combo.comboId} search failed for ${combo.dateOut}-${combo.dateIn}`, err);
-    return [];
-  });
+    reservation,
+    combo.comboId
+  );
 
   if (!offers.length) {
     await sendRecap(env, combo, `No flights found for ${combo.dateOut} to ${combo.dateIn}.`);
@@ -189,33 +187,43 @@ async function processCombo(env: Env, combo: RotationCombo, apiKey: string): Pro
   if (combo.jobType === "weekend_trip") {
     const classified = classifyOffersForLogging(combo, offers);
     for (const { offer, matched } of classified) {
-      await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, offer, matched);
+      await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, offer, matched, priceInsights);
     }
     const candidates = classified.filter((c) => c.matched).map((c) => c.offer);
     if (!candidates.length) {
       await sendRecap(env, combo, `No qualifying flights found for ${combo.destination} this weekend.`);
       return;
     }
-    await finishTick(env, combo, candidates);
+    await finishTick(env, combo, candidates, priceInsights);
     return;
   }
 
   // long_weekend: no arrival-rule filtering, log only the cheapest (matches original longWeekendScanner behavior).
-  await finishTick(env, combo, offers);
+  await finishTick(env, combo, offers, priceInsights);
 }
 
-async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffer[]): Promise<void> {
+async function finishTick(
+  env: Env,
+  combo: RotationCombo,
+  candidates: FlightOffer[],
+  priceInsights?: PriceInsights
+): Promise<void> {
   const cheapest = candidates.reduce((a, b) => (a.price < b.price ? a : b));
   if (combo.jobType === "long_weekend") {
-    await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true);
+    await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true, priceInsights);
   }
 
   const median = await getRollingMedian(env, combo.origin, combo.destination);
   const dropPct = median ? (median - cheapest.price) / median : 0;
+  // Google's own low/typical/high verdict qualifies a deal on its own, so new
+  // destinations don't have to wait weeks for our rolling median to mean anything.
+  const googleFlagsLow = priceInsights?.priceLevel === "low";
   const meetsOwnThreshold =
     combo.jobType === "long_weekend"
-      ? median !== null && dropPct >= LONG_WEEKEND_SCAN.dealThresholdPct
-      : cheapest.price <= WEEKEND_TRIP_SCAN.budgetCapCad || (median !== null && dropPct >= WEEKEND_TRIP_SCAN.dealThresholdPct);
+      ? (median !== null && dropPct >= LONG_WEEKEND_SCAN.dealThresholdPct) || googleFlagsLow
+      : cheapest.price <= WEEKEND_TRIP_SCAN.budgetCapCad ||
+        (median !== null && dropPct >= WEEKEND_TRIP_SCAN.dealThresholdPct) ||
+        googleFlagsLow;
   const isDeal = meetsOwnThreshold && cheapest.price <= ALERTS.maxAlertPriceCad;
 
   if (isDeal) {
@@ -233,6 +241,8 @@ async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffe
     );
   }
 
+  if (!isDeal) return;
+
   const { subject, html } = renderAlertEmail({
     jobLabel: `YVR to ${combo.destination}`,
     origin: combo.origin,
@@ -248,27 +258,34 @@ async function finishTick(env: Env, combo: RotationCombo, candidates: FlightOffe
   await sendAlert(env, subject, html);
 }
 
-async function runOneUnit(env: Env, apiKey: string): Promise<void> {
+// Returns false only when every account is out of budget/quota for today --
+// the signal for the tick loop to stop early. Reservation happens before any
+// pool/cursor state is touched, so a dead day never advances the priority
+// progress counter or rotation cursor for nothing.
+async function runOneUnit(env: Env): Promise<boolean> {
+  const reservation = await reserveSerpApiCall(env);
+  if (!reservation) return false;
+
   const now = new Date();
   const priorityPool = buildPriorityPool(now);
   const priorityDoneToday = await getPriorityProgressToday(env);
 
   if (isPriorityTurn(priorityDoneToday, priorityPool.length)) {
     await incrementPriorityProgressToday(env);
-    await processCombo(env, priorityPool[priorityDoneToday], apiKey);
-    return;
+    await processCombo(env, priorityPool[priorityDoneToday], reservation);
+    return true;
   }
 
   const regularPool = buildRegularPool(now);
-  if (regularPool.length === 0) return;
+  if (regularPool.length === 0) return true;
   const index = await consumeCursor(env, "weekend_rotation", regularPool.length);
-  await processCombo(env, regularPool[index], apiKey);
+  await processCombo(env, regularPool[index], reservation);
+  return true;
 }
 
 export async function runWeekendRotationTick(env: Env): Promise<void> {
   for (let i = 0; i < CALLS_PER_TICK; i++) {
-    const apiKey = await reserveSerpApiCall(env);
-    if (!apiKey) return; // every account's daily budget is exhausted
-    await runOneUnit(env, apiKey);
+    const attempted = await runOneUnit(env);
+    if (!attempted) return; // every account's daily budget is exhausted
   }
 }

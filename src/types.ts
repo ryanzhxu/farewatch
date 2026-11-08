@@ -20,3 +20,17 @@ export interface SearchParams {
   dateIn?: string;
   currency?: string;
 }
+
+// Google's own low/typical/high verdict for a route+date, computed from its
+// multi-month price history -- a mature baseline from day one, unlike our own
+// rolling median which needs weeks of our own price_checks to mean anything.
+export interface PriceInsights {
+  lowestPrice?: number;
+  priceLevel?: string;
+  typicalPriceRange?: [number, number];
+}
+
+export interface SerpApiSearchResult {
+  offers: FlightOffer[];
+  priceInsights?: PriceInsights;
+}

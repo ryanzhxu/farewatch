@@ -1,8 +1,7 @@
 import type { Env } from "../env";
 import { HKG_WATCH, ALERTS, JOB_PAUSED } from "../config";
-import { reserveSerpApiCall } from "../lib/quota";
+import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
 import { consumeCursor } from "../lib/rotationCursor";
-import { searchSerpApi } from "../providers/serpapi";
 import { logPriceCheck, recordAlert } from "../lib/db";
 import { renderAlertEmail, sendAlert } from "../lib/email";
 import { addDays, toDateString } from "../lib/dates";
@@ -30,19 +29,18 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
   const windowLengthDays = hkgWindowLengthDays(today, HKG_WATCH.lastOutboundDate);
   if (windowLengthDays <= 0) return; // season's search window has closed
 
-  const apiKey = await reserveSerpApiCall(env);
-  if (!apiKey) return;
+  const reservation = await reserveSerpApiCall(env);
+  if (!reservation) return;
 
   const position = await consumeCursor(env, "hkg_watch", windowLengthDays);
   const { dateOut, dateIn } = computeHkgCandidateDate(today, position, windowLengthDays, HKG_WATCH.tripLengthDays);
 
-  const offers = await searchSerpApi(
+  const { offers, priceInsights } = await searchWithRetry(
+    env,
     { origin: HKG_WATCH.origin, destination: HKG_WATCH.destination, dateOut, dateIn },
-    apiKey
-  ).catch((err) => {
-    console.error(`hkg_watch search failed for ${dateOut}-${dateIn}`, err);
-    return [];
-  });
+    reservation,
+    "hkg_watch"
+  );
 
   if (!offers.length) {
     const { subject, html } = renderAlertEmail({
@@ -62,7 +60,7 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
   const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
   const isDeal = cheapest.price <= ALERTS.maxAlertPriceCad;
 
-  await logPriceCheck(env, "hkg_watch", HKG_WATCH.origin, HKG_WATCH.destination, dateOut, dateIn, cheapest, isDeal);
+  await logPriceCheck(env, "hkg_watch", HKG_WATCH.origin, HKG_WATCH.destination, dateOut, dateIn, cheapest, isDeal, priceInsights);
 
   if (isDeal) {
     const dedupeKey = `hkg_watch:${dateOut}:${dateIn}:${Math.round(cheapest.price)}`;
@@ -78,6 +76,8 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
       cheapest.source
     );
   }
+
+  if (!isDeal) return;
 
   const { subject, html } = renderAlertEmail({
     jobLabel: "YVR to Hong Kong",
