@@ -1,7 +1,6 @@
 import type { Env } from "../env";
 import { CX_WATCH, JOB_PAUSED } from "../config";
-import { searchSerpApi } from "../providers/serpapi";
-import { reserveSerpApiCall } from "../lib/quota";
+import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
 import { logPriceCheck, alreadyAlerted, recordAlert } from "../lib/db";
 import { sendAlert, escapeHtml } from "../lib/email";
 import { addDays, toDateString } from "../lib/dates";
@@ -36,14 +35,15 @@ export async function runCxWatch(env: Env): Promise<void> {
     const candidates = candidateDatesForWindow(year, window);
     for (const { dateOut, dateIn } of candidates) {
       if (new Date(dateOut) < now) continue;
-      const apiKey = await reserveSerpApiCall(env);
-      if (!apiKey) return; // every account's daily budget is exhausted; nothing else to do this run
+      const reservation = await reserveSerpApiCall(env);
+      if (!reservation) return; // every account's daily budget is exhausted; nothing else to do this run
 
-      const results = await Promise.allSettled([
-        searchSerpApi({ origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn }, apiKey),
-      ]);
-
-      const offers = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+      const { offers, priceInsights } = await searchWithRetry(
+        env,
+        { origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn },
+        reservation,
+        "cx_watch"
+      );
       const matching = offers.filter((o) => {
         const normalized = o.flightNumbers.map((f) => f.replace(/\s/g, "").toUpperCase());
         const hasOutbound = CX_WATCH.outboundFlightNumbers.some((fn) => normalized.includes(fn));
@@ -52,7 +52,17 @@ export async function runCxWatch(env: Env): Promise<void> {
       });
 
       for (const offer of offers) {
-        await logPriceCheck(env, "cx_watch", CX_WATCH.origin, CX_WATCH.destination, dateOut, dateIn, offer, matching.includes(offer));
+        await logPriceCheck(
+          env,
+          "cx_watch",
+          CX_WATCH.origin,
+          CX_WATCH.destination,
+          dateOut,
+          dateIn,
+          offer,
+          matching.includes(offer),
+          priceInsights
+        );
       }
 
       if (matching.length === 0) continue;

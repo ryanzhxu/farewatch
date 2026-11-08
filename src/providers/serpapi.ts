@@ -1,8 +1,15 @@
-import type { FlightOffer, SearchParams } from "../types";
+import type { FlightOffer, PriceInsights, SearchParams, SerpApiSearchResult } from "../types";
 
 const ENDPOINT = "https://serpapi.com/search.json";
 
-export async function searchSerpApi(params: SearchParams, apiKey: string): Promise<FlightOffer[]> {
+export class SerpApiQuotaExhaustedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SerpApiQuotaExhaustedError";
+  }
+}
+
+export async function searchSerpApi(params: SearchParams, apiKey: string): Promise<SerpApiSearchResult> {
   const url = new URL(ENDPOINT);
   url.searchParams.set("engine", "google_flights");
   url.searchParams.set("departure_id", params.origin);
@@ -19,13 +26,23 @@ export async function searchSerpApi(params: SearchParams, apiKey: string): Promi
   url.searchParams.set("api_key", apiKey);
 
   const res = await fetch(url.toString());
-  if (!res.ok) {
-    throw new Error(`SerpApi request failed: ${res.status} ${await res.text()}`);
+  const rawText = await res.text();
+  let data: any = null;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    // leave data null; handled below
   }
-  const data = (await res.json()) as any;
+
+  if (!res.ok) {
+    if (res.status === 429 && typeof data?.error === "string" && /out of searches/i.test(data.error)) {
+      throw new SerpApiQuotaExhaustedError(data.error);
+    }
+    throw new Error(`SerpApi request failed: ${res.status} ${rawText}`);
+  }
 
   const groups = [...(data.best_flights ?? []), ...(data.other_flights ?? [])];
-  return groups.map((group: any) => {
+  const offers: FlightOffer[] = groups.map((group: any) => {
     const legs = group.flights ?? [];
     return {
       source: "serpapi" as const,
@@ -38,4 +55,18 @@ export async function searchSerpApi(params: SearchParams, apiKey: string): Promi
       raw: group,
     };
   });
+
+  const pi = data.price_insights;
+  const priceInsights: PriceInsights | undefined = pi
+    ? {
+        lowestPrice: pi.lowest_price,
+        priceLevel: pi.price_level,
+        typicalPriceRange:
+          Array.isArray(pi.typical_price_range) && pi.typical_price_range.length === 2
+            ? [pi.typical_price_range[0], pi.typical_price_range[1]]
+            : undefined,
+      }
+    : undefined;
+
+  return { offers, priceInsights };
 }

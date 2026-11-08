@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import type { FlightOffer } from "../types";
+import type { FlightOffer, PriceInsights } from "../types";
 
 export async function logPriceCheck(
   env: Env,
@@ -9,11 +9,12 @@ export async function logPriceCheck(
   dateOut: string,
   dateIn: string | undefined,
   offer: FlightOffer,
-  matchedTarget: boolean
+  matchedTarget: boolean,
+  priceInsights?: PriceInsights
 ): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO price_checks (job_type, origin, destination, date_out, date_in, source, flight_numbers, price, currency, matched_target, checked_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO price_checks (job_type, origin, destination, date_out, date_in, source, flight_numbers, price, currency, matched_target, checked_at, google_price_level, google_typical_low, google_typical_high, google_lowest_price)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       jobType,
@@ -26,7 +27,11 @@ export async function logPriceCheck(
       offer.price,
       offer.currency,
       matchedTarget ? 1 : 0,
-      new Date().toISOString()
+      new Date().toISOString(),
+      priceInsights?.priceLevel ?? null,
+      priceInsights?.typicalPriceRange?.[0] ?? null,
+      priceInsights?.typicalPriceRange?.[1] ?? null,
+      priceInsights?.lowestPrice ?? null
     )
     .run();
 }
