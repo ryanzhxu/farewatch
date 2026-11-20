@@ -70,6 +70,11 @@ export const WEEKEND_TRIP_SCAN = {
 export const JOB_PAUSED = {
   cxWatch: true,
   hkgWatch: true,
+  // Unpaused 2026-11-20 -- user confirmed sample email and explicitly asked
+  // to make Ruther's watch active.
+  friendWatch: false,
+  // Paused 2026-11-20 at user's request (code kept, not deleted).
+  weekendRotation: true,
 };
 
 export const HKG_WATCH = {
@@ -81,7 +86,10 @@ export const HKG_WATCH = {
 };
 
 export const ALERTS = {
-  fromEmail: "onboarding@resend.dev",
+  // send.ryanxu.dev verified in Resend 2026-11-20 (DNS records added via
+  // Cloudflare) -- deliberately a subdomain, not the root, since ryanxu.dev's
+  // root already has its own MX/SPF for real mail.
+  fromEmail: "FareWatcher <deals@send.ryanxu.dev>",
   toEmail: "ryanxu.dev@gmail.com",
   maxAlertPriceCad: 400,
 };
@@ -91,3 +99,36 @@ export const CALLS_PER_ACCOUNT_PER_DAY = 7;
 export const SERPAPI_ACCOUNT_COUNT = 3;
 // 21 calls/day spread across the existing 7 cron fires/day.
 export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / 7;
+
+export interface FriendWatch {
+  id: string;
+  email: string;
+  origin: string;
+  destination: string;
+  departRange: { start: string; end: string };
+  returnRange: { start: string; end: string };
+  maxPriceCad: number;
+}
+
+// Custom one-off searches for friends, each alerting to their own email instead
+// of ALERTS.toEmail. Add more entries here as more friends confirm trips.
+export const FRIEND_WATCHES: FriendWatch[] = [
+  {
+    id: "ruther_yyz",
+    email: "rbcalawagan.ca@gmail.com",
+    origin: "YVR",
+    destination: "YYZ",
+    departRange: { start: "2026-12-19", end: "2026-12-26" },
+    returnRange: { start: "2027-01-04", end: "2027-01-12" },
+    maxPriceCad: 350,
+  },
+];
+
+// Friend watches run first each cron tick and claim their calls from the
+// shared pool before weekendRotation -- "prioritize his" per 2026-11-19
+// conversation. Bumped to the full CALLS_PER_TICK (3/tick = 21/day) on
+// 2026-11-20 since weekendRotation is paused and wasn't using its 1/tick
+// share anyway -- sweeps the 72 depart x return combos in ~3.5 days instead
+// of ~5. Drop this back down if weekendRotation gets unpaused again.
+export const FRIEND_WATCH_CALLS_PER_TICK = CALLS_PER_TICK;
+export const WEEKEND_ROTATION_CALLS_PER_TICK = CALLS_PER_TICK - FRIEND_WATCH_CALLS_PER_TICK;

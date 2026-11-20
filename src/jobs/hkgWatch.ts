@@ -42,20 +42,7 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
     "hkg_watch"
   );
 
-  if (!offers.length) {
-    const { subject, html } = renderAlertEmail({
-      jobLabel: "YVR to Hong Kong",
-      origin: HKG_WATCH.origin,
-      destination: HKG_WATCH.destination,
-      dateOut,
-      dateIn,
-      source: "serpapi",
-      isDeal: false,
-      note: `No flights found for ${dateOut} to ${dateIn}.`,
-    });
-    await sendAlert(env, subject, html);
-    return;
-  }
+  if (!offers.length) return;
 
   const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
   const isDeal = cheapest.price <= ALERTS.maxAlertPriceCad;
@@ -86,8 +73,9 @@ export async function runHkgWatchTick(env: Env): Promise<void> {
     dateOut,
     dateIn,
     price: cheapest.price,
-    source: cheapest.source,
     isDeal,
+    departureTime: cheapest.departureTime,
+    arrivalTime: cheapest.arrivalTime,
     rawOffer: cheapest.raw,
   });
   await sendAlert(env, subject, html);
