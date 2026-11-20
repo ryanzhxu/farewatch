@@ -1,0 +1,113 @@
+import { addDays, toDateString } from "../lib/dates";
+import { computeUpcomingLongWeekends } from "../lib/holidays";
+
+export interface NormalizedWatch {
+  id: string;
+  origin: string;
+  cities: { code: string; nearby: boolean }[];
+  departStart: string;
+  departEnd: string;
+  returnStart: string;
+  returnEnd: string;
+  maxPriceCad: number;
+  requireSaturdayArrival: boolean;
+  medianThresholdPct: number | null;
+  poolType: "priority" | "regular" | null;
+}
+
+export interface WatchCombo {
+  watchId: string;
+  origin: string;
+  destination: string;
+  dateOut: string;
+  dateIn: string;
+  saturdayDepartureVariant?: boolean;
+}
+
+function datesInRange(start: string, end: string): string[] {
+  const dates: string[] = [];
+  let d = new Date(`${start}T00:00:00Z`);
+  const endDate = new Date(`${end}T00:00:00Z`);
+  while (d <= endDate) {
+    dates.push(toDateString(d));
+    d = addDays(d, 1);
+  }
+  return dates;
+}
+
+export function buildSimplePool(watch: NormalizedWatch): WatchCombo[] {
+  const pool: WatchCombo[] = [];
+  for (const city of watch.cities) {
+    for (const dateOut of datesInRange(watch.departStart, watch.departEnd)) {
+      for (const dateIn of datesInRange(watch.returnStart, watch.returnEnd)) {
+        pool.push({ watchId: watch.id, origin: watch.origin, destination: city.code, dateOut, dateIn });
+      }
+    }
+  }
+  return pool;
+}
+
+interface Weekend {
+  friday: string;
+  saturday: string;
+  sunday: string;
+}
+
+function fridaysInWindow(start: string, end: string): Weekend[] {
+  const weekends: Weekend[] = [];
+  let d = new Date(`${start}T00:00:00Z`);
+  while (d.getUTCDay() !== 5) d = addDays(d, 1);
+  const endDate = new Date(`${end}T00:00:00Z`);
+  while (d <= endDate) {
+    weekends.push({ friday: toDateString(d), saturday: toDateString(addDays(d, 1)), sunday: toDateString(addDays(d, 2)) });
+    d = addDays(d, 7);
+  }
+  return weekends;
+}
+
+const LONG_WEEKEND_LOOKAHEAD_MONTHS = 24;
+
+function pushCityVariants(pool: WatchCombo[], watch: NormalizedWatch, dateOut: string, dateIn: string, city: { code: string; nearby: boolean }, saturdayDateOut?: string): void {
+  pool.push({ watchId: watch.id, origin: watch.origin, destination: city.code, dateOut, dateIn });
+  if (city.nearby && saturdayDateOut) {
+    pool.push({ watchId: watch.id, origin: watch.origin, destination: city.code, dateOut: saturdayDateOut, dateIn, saturdayDepartureVariant: true });
+  }
+}
+
+export function buildWeekendPool(watch: NormalizedWatch, now: Date): WatchCombo[] {
+  const pool: WatchCombo[] = [];
+
+  if (watch.poolType === "priority") {
+    const longWeekends = computeUpcomingLongWeekends(now, LONG_WEEKEND_LOOKAHEAD_MONTHS).filter(
+      (lw) => lw.departDate >= watch.departStart && lw.departDate <= watch.departEnd
+    );
+    for (const lw of longWeekends) {
+      for (const city of watch.cities) {
+        pushCityVariants(pool, watch, lw.departDate, lw.returnDate, city);
+      }
+    }
+    return pool;
+  }
+
+  const weekends = fridaysInWindow(watch.departStart, watch.departEnd);
+  for (const weekend of weekends) {
+    for (const city of watch.cities) {
+      pushCityVariants(pool, watch, weekend.friday, weekend.sunday, city, weekend.saturday);
+    }
+  }
+  return pool;
+}
+
+export function isDealHit(
+  price: number,
+  watch: Pick<NormalizedWatch, "maxPriceCad" | "medianThresholdPct">,
+  median: number | null,
+  googleFlagsLow: boolean
+): boolean {
+  if (price <= watch.maxPriceCad) return true;
+  if (watch.medianThresholdPct !== null && median !== null) {
+    const dropPct = (median - price) / median;
+    if (dropPct >= watch.medianThresholdPct) return true;
+  }
+  return googleFlagsLow;
+}
