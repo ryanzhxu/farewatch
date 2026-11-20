@@ -78,7 +78,7 @@ export async function runCxWatch(env: Env): Promise<void> {
          <ul>
            <li>Depart: ${dateOut}</li>
            <li>Return: ${dateIn}</li>
-           <li>Price: $${cheapest.price} ${cheapest.currency} (source: ${cheapest.source})</li>
+           <li>Price: $${cheapest.price} ${cheapest.currency}</li>
          </ul>
          <details>
            <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full SerpApi flight data</summary>

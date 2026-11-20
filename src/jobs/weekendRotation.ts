@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { LONG_WEEKEND_SCAN, WEEKEND_TRIP_SCAN, SEARCH_WINDOW_END, ALERTS, CALLS_PER_TICK } from "../config";
+import { LONG_WEEKEND_SCAN, WEEKEND_TRIP_SCAN, SEARCH_WINDOW_END, ALERTS, WEEKEND_ROTATION_CALLS_PER_TICK, JOB_PAUSED } from "../config";
 import { computeUpcomingLongWeekends } from "../lib/holidays";
 import { addDays, toDateString } from "../lib/dates";
 import { reserveSerpApiCall, searchWithRetry, type SerpApiReservation } from "../lib/quota";
@@ -157,20 +157,6 @@ export function classifyOffersForLogging(
   return offers.map((offer) => ({ offer, matched: arrivesOnSaturday(offer, saturdayDate) }));
 }
 
-async function sendRecap(env: Env, combo: RotationCombo, note: string): Promise<void> {
-  const { subject, html } = renderAlertEmail({
-    jobLabel: `YVR to ${combo.destination}`,
-    origin: combo.origin,
-    destination: combo.destination,
-    dateOut: combo.dateOut,
-    dateIn: combo.dateIn,
-    source: "serpapi",
-    isDeal: false,
-    note,
-  });
-  await sendAlert(env, subject, html);
-}
-
 async function processCombo(env: Env, combo: RotationCombo, reservation: SerpApiReservation): Promise<void> {
   const { offers, priceInsights } = await searchWithRetry(
     env,
@@ -179,10 +165,7 @@ async function processCombo(env: Env, combo: RotationCombo, reservation: SerpApi
     combo.comboId
   );
 
-  if (!offers.length) {
-    await sendRecap(env, combo, `No flights found for ${combo.dateOut} to ${combo.dateIn}.`);
-    return;
-  }
+  if (!offers.length) return;
 
   if (combo.jobType === "weekend_trip") {
     const classified = classifyOffersForLogging(combo, offers);
@@ -190,10 +173,7 @@ async function processCombo(env: Env, combo: RotationCombo, reservation: SerpApi
       await logPriceCheck(env, combo.jobType, combo.origin, combo.destination, combo.dateOut, combo.dateIn, offer, matched, priceInsights);
     }
     const candidates = classified.filter((c) => c.matched).map((c) => c.offer);
-    if (!candidates.length) {
-      await sendRecap(env, combo, `No qualifying flights found for ${combo.destination} this weekend.`);
-      return;
-    }
+    if (!candidates.length) return;
     await finishTick(env, combo, candidates, priceInsights);
     return;
   }
@@ -250,10 +230,11 @@ async function finishTick(
     dateOut: combo.dateOut,
     dateIn: combo.dateIn,
     price: cheapest.price,
-    source: cheapest.source,
     isDeal,
     dealPct: median !== null ? Math.round(dropPct * 100) : undefined,
     medianPrice: median ?? undefined,
+    departureTime: cheapest.departureTime,
+    arrivalTime: cheapest.arrivalTime,
   });
   await sendAlert(env, subject, html);
 }
@@ -284,7 +265,8 @@ async function runOneUnit(env: Env): Promise<boolean> {
 }
 
 export async function runWeekendRotationTick(env: Env): Promise<void> {
-  for (let i = 0; i < CALLS_PER_TICK; i++) {
+  if (JOB_PAUSED.weekendRotation) return;
+  for (let i = 0; i < WEEKEND_ROTATION_CALLS_PER_TICK; i++) {
     const attempted = await runOneUnit(env);
     if (!attempted) return; // every account's daily budget is exhausted
   }

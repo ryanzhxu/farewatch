@@ -63,17 +63,21 @@ export async function markAccountExhausted(env: Env, account: string): Promise<v
 // Performs one SerpApi search using `reservation`, falling through to the next
 // available account (and marking the current one exhausted) if SerpApi
 // reports it's actually out of searches -- so a single dead account doesn't
-// waste the whole call the way a plain try/catch would.
+// waste the whole call the way a plain try/catch would. `search` defaults to
+// a plain outbound search; pass a different one (e.g. a departureToken-bound
+// closure around searchSerpApiReturnLeg) to reuse this same fallback logic
+// for a return-leg follow-up call.
 export async function searchWithRetry(
   env: Env,
   params: SearchParams,
   reservation: SerpApiReservation,
-  logLabel: string
+  logLabel: string,
+  search: (params: SearchParams, apiKey: string) => Promise<SerpApiSearchResult> = searchSerpApi
 ): Promise<SerpApiSearchResult> {
   let current = reservation;
   for (;;) {
     try {
-      return await searchSerpApi(params, current.key);
+      return await search(params, current.key);
     } catch (err) {
       if (err instanceof SerpApiQuotaExhaustedError) {
         console.error(`account ${current.name} out of searches, falling through: ${err.message}`);

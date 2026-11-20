@@ -8,11 +8,18 @@ export interface AlertEmailFields {
   dateOut: string;
   dateIn: string;
   price?: number;
-  source: string;
   isDeal: boolean;
   dealPct?: number;
   medianPrice?: number;
   note?: string;
+  // Outbound leg's actual clock times, e.g. "2026-12-19 10:35".
+  departureTime?: string;
+  arrivalTime?: string;
+  // Return leg's clock times -- only populated by callers that spent a
+  // second SerpApi call (searchSerpApiReturnLeg) to resolve them. Omitted
+  // entirely from the Return column when not provided.
+  returnDepartureTime?: string;
+  returnArrivalTime?: string;
   rawOffer?: unknown;
 }
 
@@ -20,14 +27,69 @@ export function escapeHtml(str: string): string {
   return str.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string);
 }
 
+const WEEKDAY_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+function formatWeekdayDate(dateStr: string): string {
+  return WEEKDAY_DATE_FORMAT.format(new Date(`${dateStr}T00:00:00Z`));
+}
+
+function formatClockTime(dateTimeStr: string | undefined): string | undefined {
+  const match = dateTimeStr?.match(/(\d{2}):(\d{2})/);
+  if (!match) return undefined;
+  const hour24 = Number(match[1]);
+  const period = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${match[2]} ${period}`;
+}
+
+// Two lines ("🛫 YVR 6:05 AM" / "🛬 YYZ 2:20 PM") for one leg. Returns "" when
+// neither time is available.
+function renderLegTimes(fromCode: string, toCode: string, departureTime: string | undefined, arrivalTime: string | undefined): string {
+  const takeoff = formatClockTime(departureTime);
+  const landing = formatClockTime(arrivalTime);
+  if (!takeoff && !landing) return "";
+  return `🛫 ${fromCode} ${takeoff ?? "&mdash;"}<br>🛬 ${toCode} ${landing ?? "&mdash;"}`;
+}
+
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
-  const { jobLabel, origin, destination, dateOut, dateIn, price, source, isDeal, dealPct, medianPrice, note, rawOffer } = fields;
+  const {
+    jobLabel,
+    origin,
+    destination,
+    dateOut,
+    dateIn,
+    price,
+    isDeal,
+    dealPct,
+    medianPrice,
+    note,
+    departureTime,
+    arrivalTime,
+    returnDepartureTime,
+    returnArrivalTime,
+    rawOffer,
+  } = fields;
 
   const subject = note
     ? `Checked: ${jobLabel} — ${note}`
     : isDeal
       ? `${jobLabel}: $${price} CAD`
       : `Checked: ${jobLabel} ($${price} CAD)`;
+
+  const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
+  const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
+  const legTimesRow =
+    departLegTimes || returnLegTimes
+      ? `<tr>
+          <td style="padding:6px 16px 14px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#5a5346; line-height:1.6; vertical-align:top;">${departLegTimes}</td>
+          <td style="padding:6px 0 14px 16px; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#5a5346; line-height:1.6; vertical-align:top; border-left:1px solid #e3ddce;">${returnLegTimes}</td>
+        </tr>`
+      : "";
 
   const badge =
     isDeal && dealPct !== undefined
@@ -37,8 +99,8 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   const prose = note
     ? note
     : isDeal
-      ? `That's $${price} CAD &mdash; well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}. Found via ${source}.`
-      : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD (via ${source}) &mdash; no alert-worthy deal this time.`;
+      ? `That's $${price} CAD &mdash; well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}.`
+      : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD &mdash; no alert-worthy deal this time.`;
 
   const priceBlock = note
     ? ""
@@ -77,7 +139,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     ? `<tr>
         <td style="padding:22px 8px 0 8px; font-family:Arial, Helvetica, sans-serif;">
           <details>
-            <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full SerpApi flight data</summary>
+            <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full flight data</summary>
             <pre style="margin:10px 0 0 0; padding:12px; background-color:#f0ece2; border-radius:4px; font-size:11px; line-height:1.5; color:#5a5346; white-space:pre-wrap; word-break:break-word;">${escapeHtml(JSON.stringify(rawOffer, null, 2))}</pre>
           </details>
         </td>
@@ -126,15 +188,18 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           <td style="padding:22px 8px 0 8px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e3ddce; border-bottom:1px solid #e3ddce;">
               <tr>
-                <td style="padding:12px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:33%;">Depart</td>
-                <td style="padding:12px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:33%;">Return</td>
-                <td style="padding:12px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:34%;">Source</td>
+                <td style="padding:12px 16px 0 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:50%; vertical-align:top; letter-spacing:0.5px;">DEPART</td>
+                <td style="padding:12px 0 0 16px; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:50%; vertical-align:top; letter-spacing:0.5px; border-left:1px solid #e3ddce;">RETURN</td>
               </tr>
               <tr>
-                <td style="padding:0 0 14px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold;">${dateOut}</td>
-                <td style="padding:0 0 14px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold;">${dateIn}</td>
-                <td style="padding:0 0 14px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold;">${source}</td>
+                <td style="padding:2px 16px ${legTimesRow ? 0 : 14}px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold; vertical-align:top;">
+                  ${formatWeekdayDate(dateOut)}
+                </td>
+                <td style="padding:2px 0 ${legTimesRow ? 0 : 14}px 16px; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold; vertical-align:top; border-left:1px solid #e3ddce;">
+                  ${formatWeekdayDate(dateIn)}
+                </td>
               </tr>
+              ${legTimesRow}
             </table>
           </td>
         </tr>
@@ -155,7 +220,13 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   return { subject, html };
 }
 
-export async function sendAlert(env: Env, subject: string, html: string): Promise<void> {
+export async function sendAlert(
+  env: Env,
+  subject: string,
+  html: string,
+  to: string = ALERTS.toEmail,
+  bcc?: string
+): Promise<void> {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -164,7 +235,8 @@ export async function sendAlert(env: Env, subject: string, html: string): Promis
     },
     body: JSON.stringify({
       from: ALERTS.fromEmail,
-      to: ALERTS.toEmail,
+      to,
+      ...(bcc ? { bcc } : {}),
       subject,
       html,
     }),

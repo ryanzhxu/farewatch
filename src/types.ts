@@ -3,13 +3,19 @@ export interface FlightOffer {
   price: number;
   currency: string;
   flightNumbers: string[];
+  // departureTime/arrivalTime describe whichever leg this particular SerpApi
+  // response represents: outbound-leg times for a plain searchSerpApi() call,
+  // or return-leg times for a searchSerpApiReturnLeg() follow-up call (see
+  // providers/serpapi.ts). Needed for the "land Saturday without a Friday
+  // hotel night" rule among other things. Only SerpApi's schema is confirmed
+  // to carry these; Ignav's does not expose per-leg times (see
+  // providers/ignav.ts), so Ignav offers always leave these undefined.
   departureTime?: string;
-  // Outbound-leg arrival at the final destination, and outbound stop count -- needed for
-  // the "land Saturday without a Friday hotel night" rule. Only SerpApi's schema is
-  // confirmed to carry these; Ignav's does not expose per-leg times (see providers/ignav.ts),
-  // so Ignav offers always leave these undefined.
   arrivalTime?: string;
   stops?: number;
+  // Lets a round-trip outbound offer be resolved into its return-leg options
+  // via a second SerpApi call (searchSerpApiReturnLeg) -- see docs there.
+  departureToken?: string;
   raw?: unknown;
 }
 
