@@ -6,4 +6,5 @@ export interface Env {
   IGNAV_API_KEY: string;
   RESEND_API_KEY: string;
   RUN_TOKEN: string;
+  ADMIN_PASSWORD: string;
 }
