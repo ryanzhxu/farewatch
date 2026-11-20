@@ -7,6 +7,7 @@ import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
 import { checkBasicAuth } from "./admin/auth";
 import { handleAdminApi } from "./admin/api";
+import { renderAdminPage } from "./admin/page";
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -24,7 +25,7 @@ export default {
         const response = await handleAdminApi(request, env, url.pathname);
         return response ?? new Response("not found", { status: 404 });
       }
-      // bare /admin falls through to the page handler (Task 9)
+      return new Response(renderAdminPage(), { headers: { "Content-Type": "text/html" } });
     }
 
     if (url.pathname.startsWith("/run/") && url.searchParams.get("token") !== env.RUN_TOKEN) {
