@@ -4,17 +4,11 @@ import { runHkgWatchTick } from "./jobs/hkgWatch";
 import { runWeekendRotationTick } from "./jobs/weekendRotation";
 import { runFriendWatchTick } from "./jobs/friendWatch";
 import { renderAlertEmail, sendAlert } from "./lib/email";
+import { runWatchesTick } from "./jobs/watchRunner";
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    // friendWatch runs first so it claims its calls from the shared SerpApi
-    // budget before weekendRotation -- see FRIEND_WATCH_CALLS_PER_TICK in config.ts.
-    ctx.waitUntil(
-      (async () => {
-        await runFriendWatchTick(env).catch((err: unknown) => console.error("friend_watch tick failed", err));
-        await runWeekendRotationTick(env).catch((err: unknown) => console.error("weekend_rotation tick failed", err));
-      })()
-    );
+    ctx.waitUntil(runWatchesTick(env).catch((err: unknown) => console.error("watches tick failed", err)));
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
