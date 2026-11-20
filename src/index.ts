@@ -5,6 +5,8 @@ import { runWeekendRotationTick } from "./jobs/weekendRotation";
 import { runFriendWatchTick } from "./jobs/friendWatch";
 import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
+import { checkBasicAuth } from "./admin/auth";
+import { handleAdminApi } from "./admin/api";
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -13,6 +15,18 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname.startsWith("/admin")) {
+      if (!checkBasicAuth(request.headers.get("Authorization"), env.ADMIN_PASSWORD)) {
+        return new Response("unauthorized", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="admin"' } });
+      }
+      if (url.pathname.startsWith("/admin/api/")) {
+        const response = await handleAdminApi(request, env, url.pathname);
+        return response ?? new Response("not found", { status: 404 });
+      }
+      // bare /admin falls through to the page handler (Task 9)
+    }
+
     if (url.pathname.startsWith("/run/") && url.searchParams.get("token") !== env.RUN_TOKEN) {
       return new Response("unauthorized", { status: 401 });
     }
