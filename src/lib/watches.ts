@@ -45,7 +45,13 @@ interface WatchRow {
   pool_type: string | null;
 }
 
-type Watch = NormalizedWatch & { name: string; active: boolean; recipientEmail: string | null; bccEmail: string | null };
+export type Watch = NormalizedWatch & {
+  name: string;
+  active: boolean;
+  recipientEmail: string | null;
+  bccEmail: string | null;
+  priorityWeight: number;
+};
 
 function destinationsColumn(input: WatchInput): string {
   if (input.destinationType === "country") return JSON.stringify(input.destinations[0]);
@@ -71,6 +77,7 @@ function normalizeRow(row: WatchRow): Watch {
     maxPriceCad: row.max_price_cad,
     recipientEmail: row.recipient_email,
     bccEmail: row.bcc_email,
+    priorityWeight: row.priority_weight,
     active: row.active === 1,
     requireSaturdayArrival: row.require_saturday_arrival === 1,
     medianThresholdPct: row.median_threshold_pct,
@@ -78,7 +85,7 @@ function normalizeRow(row: WatchRow): Watch {
   };
 }
 
-export async function listActiveWatches(env: Env): Promise<NormalizedWatch[]> {
+export async function listActiveWatches(env: Env): Promise<Watch[]> {
   const { results } = await env.DB.prepare(`SELECT * FROM watches WHERE active = 1`).all<WatchRow>();
   return results.map(normalizeRow);
 }
