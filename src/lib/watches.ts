@@ -1,0 +1,180 @@
+import type { Env } from "../env";
+import type { NormalizedWatch } from "../jobs/watchPool";
+import { resolveCountryCities } from "./countries";
+
+export interface WatchInput {
+  name: string;
+  origin: string;
+  destinationType: "cities" | "country";
+  // For "cities": every city code in the watch. For "country": a single-element
+  // array holding just the country name (kept as string[] either way so the
+  // admin form always serializes the same shape).
+  destinations: string[];
+  // Subset of `destinations` that are "nearby" -- only meaningful for "cities".
+  nearbyCodes?: string[];
+  departStart: string;
+  departEnd: string;
+  returnStart: string;
+  returnEnd: string;
+  maxPriceCad: number;
+  recipientEmail?: string;
+  bccEmail?: string;
+  priorityWeight: number;
+  requireSaturdayArrival?: boolean;
+  medianThresholdPct?: number;
+  poolType?: "priority" | "regular";
+}
+
+interface WatchRow {
+  id: string;
+  name: string;
+  origin: string;
+  destination_type: string;
+  destinations: string;
+  depart_start: string;
+  depart_end: string;
+  return_start: string;
+  return_end: string;
+  max_price_cad: number;
+  recipient_email: string | null;
+  bcc_email: string | null;
+  priority_weight: number;
+  active: number;
+  require_saturday_arrival: number;
+  median_threshold_pct: number | null;
+  pool_type: string | null;
+}
+
+type Watch = NormalizedWatch & { name: string; active: boolean; recipientEmail: string | null; bccEmail: string | null };
+
+function destinationsColumn(input: WatchInput): string {
+  if (input.destinationType === "country") return JSON.stringify(input.destinations[0]);
+  const nearby = new Set(input.nearbyCodes ?? []);
+  return JSON.stringify(input.destinations.map((code) => ({ code, nearby: nearby.has(code) })));
+}
+
+function normalizeRow(row: WatchRow): Watch {
+  const cities =
+    row.destination_type === "country"
+      ? resolveCountryCities(JSON.parse(row.destinations) as string).map((code) => ({ code, nearby: false }))
+      : (JSON.parse(row.destinations) as { code: string; nearby: boolean }[]);
+
+  return {
+    id: row.id,
+    name: row.name,
+    origin: row.origin,
+    cities,
+    departStart: row.depart_start,
+    departEnd: row.depart_end,
+    returnStart: row.return_start,
+    returnEnd: row.return_end,
+    maxPriceCad: row.max_price_cad,
+    recipientEmail: row.recipient_email,
+    bccEmail: row.bcc_email,
+    active: row.active === 1,
+    requireSaturdayArrival: row.require_saturday_arrival === 1,
+    medianThresholdPct: row.median_threshold_pct,
+    poolType: row.pool_type === "priority" || row.pool_type === "regular" ? row.pool_type : null,
+  };
+}
+
+export async function listActiveWatches(env: Env): Promise<NormalizedWatch[]> {
+  const { results } = await env.DB.prepare(`SELECT * FROM watches WHERE active = 1`).all<WatchRow>();
+  return results.map(normalizeRow);
+}
+
+export async function listAllWatches(env: Env): Promise<Watch[]> {
+  const { results } = await env.DB.prepare(`SELECT * FROM watches ORDER BY created_at`).all<WatchRow>();
+  return results.map(normalizeRow);
+}
+
+export async function getWatch(env: Env, id: string): Promise<Watch | null> {
+  const row = await env.DB.prepare(`SELECT * FROM watches WHERE id = ?`).bind(id).first<WatchRow>();
+  return row ? normalizeRow(row) : null;
+}
+
+export async function createWatch(env: Env, input: WatchInput): Promise<string> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      id,
+      input.name,
+      input.origin,
+      input.destinationType,
+      destinationsColumn(input),
+      input.departStart,
+      input.departEnd,
+      input.returnStart,
+      input.returnEnd,
+      input.maxPriceCad,
+      input.recipientEmail ?? null,
+      input.bccEmail ?? null,
+      input.priorityWeight,
+      input.requireSaturdayArrival ? 1 : 0,
+      input.medianThresholdPct ?? null,
+      input.poolType ?? null,
+      now,
+      now
+    )
+    .run();
+  return id;
+}
+
+export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, updated_at = ?
+     WHERE id = ?`
+  )
+    .bind(
+      input.name,
+      input.origin,
+      input.destinationType,
+      destinationsColumn(input),
+      input.departStart,
+      input.departEnd,
+      input.returnStart,
+      input.returnEnd,
+      input.maxPriceCad,
+      input.recipientEmail ?? null,
+      input.bccEmail ?? null,
+      input.priorityWeight,
+      input.requireSaturdayArrival ? 1 : 0,
+      input.medianThresholdPct ?? null,
+      input.poolType ?? null,
+      new Date().toISOString(),
+      id
+    )
+    .run();
+}
+
+export async function setWatchActive(env: Env, id: string, active: boolean): Promise<void> {
+  await env.DB.prepare(`UPDATE watches SET active = ?, updated_at = ? WHERE id = ?`)
+    .bind(active ? 1 : 0, new Date().toISOString(), id)
+    .run();
+}
+
+export async function deleteWatch(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM watches WHERE id = ?`).bind(id).run();
+}
+
+export async function getWatchPriorityProgressToday(env: Env, watchId: string): Promise<number> {
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await env.DB.prepare(`SELECT checked_count FROM watch_priority_progress WHERE day = ? AND watch_id = ?`)
+    .bind(day, watchId)
+    .first<{ checked_count: number }>();
+  return row?.checked_count ?? 0;
+}
+
+export async function incrementWatchPriorityProgressToday(env: Env, watchId: string): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare(`INSERT OR IGNORE INTO watch_priority_progress (day, watch_id, checked_count) VALUES (?, ?, 0)`)
+    .bind(day, watchId)
+    .run();
+  await env.DB.prepare(`UPDATE watch_priority_progress SET checked_count = checked_count + 1 WHERE day = ? AND watch_id = ?`)
+    .bind(day, watchId)
+    .run();
+}
