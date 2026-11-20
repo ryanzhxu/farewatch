@@ -51,6 +51,11 @@ export type Watch = NormalizedWatch & {
   recipientEmail: string | null;
   bccEmail: string | null;
   priorityWeight: number;
+  // The original destinationType/country, not the resolved `cities` list --
+  // needed so the admin page's edit form can be repopulated correctly for a
+  // "country" watch (cities alone can't be told apart from an explicit list).
+  destinationType: "cities" | "country";
+  country: string | null;
 };
 
 function destinationsColumn(input: WatchInput): string {
@@ -60,16 +65,19 @@ function destinationsColumn(input: WatchInput): string {
 }
 
 function normalizeRow(row: WatchRow): Watch {
-  const cities =
-    row.destination_type === "country"
-      ? resolveCountryCities(JSON.parse(row.destinations) as string).map((code) => ({ code, nearby: false }))
-      : (JSON.parse(row.destinations) as { code: string; nearby: boolean }[]);
+  const isCountry = row.destination_type === "country";
+  const country = isCountry ? (JSON.parse(row.destinations) as string) : null;
+  const cities = isCountry
+    ? resolveCountryCities(country!).map((code) => ({ code, nearby: false }))
+    : (JSON.parse(row.destinations) as { code: string; nearby: boolean }[]);
 
   return {
     id: row.id,
     name: row.name,
     origin: row.origin,
     cities,
+    destinationType: isCountry ? "country" : "cities",
+    country,
     departStart: row.depart_start,
     departEnd: row.depart_end,
     returnStart: row.return_start,
