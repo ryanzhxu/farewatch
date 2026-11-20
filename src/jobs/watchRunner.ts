@@ -1,0 +1,109 @@
+import type { Env } from "../env";
+import { ALERTS, CALLS_PER_TICK } from "../config";
+import { buildSimplePool, buildWeekendPool, isDealHit } from "./watchPool";
+import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
+import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
+import { searchSerpApiReturnLeg } from "../providers/serpapi";
+import { logPriceCheck, recordAlert, getRollingMedian } from "../lib/db";
+import { consumeCursor } from "../lib/rotationCursor";
+import { renderAlertEmail, sendAlert } from "../lib/email";
+import {
+  listActiveWatches,
+  getWatch,
+  getWatchPriorityProgressToday,
+  incrementWatchPriorityProgressToday,
+} from "../lib/watches";
+
+export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
+  const watch = await getWatch(env, watchId);
+  if (!watch) return;
+
+  const pool = watch.poolType === null ? buildSimplePool(watch) : buildWeekendPool(watch, new Date());
+  if (pool.length === 0) return;
+
+  let index: number;
+  if (watch.poolType === "priority") {
+    const progress = await getWatchPriorityProgressToday(env, watch.id);
+    await incrementWatchPriorityProgressToday(env, watch.id);
+    index = progress % pool.length;
+  } else {
+    index = await consumeCursor(env, watch.id, pool.length);
+  }
+  const combo = pool[index];
+
+  const reservation = await reserveSerpApiCall(env);
+  if (!reservation) return;
+
+  const { offers, priceInsights } = await searchWithRetry(
+    env,
+    { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
+    reservation,
+    `watch:${watch.id}`
+  );
+  if (!offers.length) return;
+
+  const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
+  await logPriceCheck(env, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true, priceInsights);
+
+  const median = watch.medianThresholdPct !== null ? await getRollingMedian(env, combo.origin, combo.destination) : null;
+  const googleFlagsLow = priceInsights?.priceLevel === "low";
+
+  if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) return;
+
+  // Resolve the real return-leg times/price on a hit, same pattern as
+  // friendWatch.ts -- only spent now that there's an actual deal to send.
+  let finalOffer = cheapest;
+  if (cheapest.departureToken) {
+    const returnReservation = await reserveSerpApiCall(env);
+    if (returnReservation) {
+      const { offers: returnOffers } = await searchWithRetry(
+        env,
+        { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
+        returnReservation,
+        `watch:${watch.id}:return`,
+        (searchParams, apiKey) => searchSerpApiReturnLeg(searchParams, cheapest.departureToken!, apiKey)
+      );
+      if (returnOffers.length) {
+        finalOffer = returnOffers.reduce((a, b) => (a.price < b.price ? a : b));
+      }
+    }
+  }
+
+  if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) return;
+
+  const dedupeKey = `watch:${watch.id}:${combo.dateOut}:${combo.dateIn}:${Math.round(finalOffer.price)}`;
+  await recordAlert(env, dedupeKey, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, finalOffer.price, finalOffer.source);
+
+  const hasReturnLegData = finalOffer !== cheapest;
+  const { subject, html } = renderAlertEmail({
+    jobLabel: `${watch.name} (${combo.origin} to ${combo.destination})`,
+    origin: combo.origin,
+    destination: combo.destination,
+    dateOut: combo.dateOut,
+    dateIn: combo.dateIn,
+    price: finalOffer.price,
+    isDeal: true,
+    dealPct: median !== null ? Math.round(((median - finalOffer.price) / median) * 100) : undefined,
+    medianPrice: median ?? undefined,
+    departureTime: cheapest.departureTime,
+    arrivalTime: cheapest.arrivalTime,
+    returnDepartureTime: hasReturnLegData ? finalOffer.departureTime : undefined,
+    returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
+  });
+  await sendAlert(env, subject, html, watch.recipientEmail ?? ALERTS.toEmail, watch.bccEmail ?? undefined);
+}
+
+export async function runWatchesTick(env: Env): Promise<void> {
+  const watches = await listActiveWatches(env);
+  if (watches.length === 0) return;
+
+  const weighted: WeightedWatch[] = watches.map((w) => ({ id: w.id, weight: w.priorityWeight }));
+  const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
+
+  for (const watch of watches) {
+    const calls = allocation[watch.id] ?? 0;
+    for (let i = 0; i < calls; i++) {
+      await runWatchOnce(env, watch.id);
+    }
+  }
+}
