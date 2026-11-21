@@ -12,7 +12,6 @@ import {
   getWatch,
   getWatchPriorityProgressToday,
   incrementWatchPriorityProgressToday,
-  type Watch,
 } from "../lib/watches";
 
 // Always goes to the owner (ALERTS.toEmail), never watch.recipientEmail/bccEmail --
@@ -20,12 +19,11 @@ import {
 // only the owner who opted a watch into reportEverySearch sees it.
 async function sendSearchReport(
   env: Env,
-  watch: Pick<Watch, "name">,
   combo: WatchCombo,
   result: { isDeal: false; note?: string; price?: number }
 ): Promise<void> {
   const { subject, html } = renderAlertEmail({
-    jobLabel: `${watch.name} (${combo.origin} to ${combo.destination})`,
+    jobLabel: `${combo.origin} to ${combo.destination}`,
     origin: combo.origin,
     destination: combo.destination,
     dateOut: combo.dateOut,
@@ -68,7 +66,7 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   );
   if (!offers.length) {
     if (watch.reportEverySearch) {
-      await sendSearchReport(env, watch, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` });
+      await sendSearchReport(env, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` });
     }
     return;
   }
@@ -81,7 +79,7 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
     if (watch.reportEverySearch) {
-      await sendSearchReport(env, watch, combo, { isDeal: false, price: cheapest.price });
+      await sendSearchReport(env, combo, { isDeal: false, price: cheapest.price });
     }
     return;
   }
@@ -107,7 +105,7 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
 
   if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) {
     if (watch.reportEverySearch) {
-      await sendSearchReport(env, watch, combo, { isDeal: false, price: finalOffer.price });
+      await sendSearchReport(env, combo, { isDeal: false, price: finalOffer.price });
     }
     return;
   }
@@ -117,7 +115,7 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
 
   const hasReturnLegData = finalOffer !== cheapest;
   const { subject, html } = renderAlertEmail({
-    jobLabel: `${watch.name} (${combo.origin} to ${combo.destination})`,
+    jobLabel: `${combo.origin} to ${combo.destination}`,
     origin: combo.origin,
     destination: combo.destination,
     dateOut: combo.dateOut,
