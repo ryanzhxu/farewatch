@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSimplePool, buildWeekendPool, isDealHit, type NormalizedWatch } from "./watchPool";
+import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, type NormalizedWatch } from "./watchPool";
 
 function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
   return {
@@ -62,6 +62,32 @@ describe("buildWeekendPool", () => {
     expect(bosCombos).toHaveLength(1);
     expect(bosCombos[0].saturdayDepartureVariant).toBeFalsy();
   });
+
+  it("covers long weekends in both the start year and the end year of a window spanning a new year", () => {
+    // Regression for LONG_WEEKEND_LOOKAHEAD_MONTHS: computeUpcomingLongWeekends
+    // only enumerates the FIRST and LAST calendar year in [now, now+monthsAhead] --
+    // a >12-month lookahead would skip 2027 entirely and miss New Year's.
+    const watch = baseWatch({
+      poolType: "priority",
+      cities: [{ code: "YYZ", nearby: false }],
+      departStart: "2026-11-20",
+      departEnd: "2027-01-27",
+    });
+    const pool = buildWeekendPool(watch, new Date("2026-11-20T00:00:00Z"));
+    const departDates = pool.map((c) => c.dateOut);
+    expect(departDates).toContain("2026-12-24"); // Christmas
+    expect(departDates).toContain("2026-12-31"); // New Year's (depart New Year's Eve)
+  });
+
+  it(
+    "terminates instead of hanging on a malformed departStart (an invalid Date's getUTCDay() is NaN, never === 5)",
+    () => {
+      const watch = baseWatch({ poolType: "regular", departStart: "not-a-date", departEnd: "2026-12-20" });
+      const pool = buildWeekendPool(watch, new Date("2026-12-07T00:00:00Z"));
+      expect(Array.isArray(pool)).toBe(true);
+    },
+    1000
+  );
 });
 
 describe("isDealHit", () => {
@@ -76,5 +102,25 @@ describe("isDealHit", () => {
   });
   it("is a hit when Google flags the price low, even above the cap and median threshold", () => {
     expect(isDealHit(500, { maxPriceCad: 350, medianThresholdPct: 0.3 }, 600, true)).toBe(true);
+  });
+  it("is not a hit for a median-based watch when no rolling median exists yet, even over cap, with no Google-low signal", () => {
+    expect(isDealHit(400, { maxPriceCad: 350, medianThresholdPct: 0.3 }, null, false)).toBe(false);
+  });
+  it("still falls back to the flat cap for a median-based watch when no rolling median exists yet", () => {
+    expect(isDealHit(300, { maxPriceCad: 350, medianThresholdPct: 0.3 }, null, false)).toBe(true);
+  });
+});
+
+describe("appliesGoogleLowSignal", () => {
+  it("applies the signal for advanced (pool-type) watches", () => {
+    expect(appliesGoogleLowSignal("priority", "low")).toBe(true);
+    expect(appliesGoogleLowSignal("regular", "low")).toBe(true);
+  });
+  it("never applies the signal for a simple watch, even when Google flags the price low", () => {
+    expect(appliesGoogleLowSignal(null, "low")).toBe(false);
+  });
+  it("is false when Google's price level isn't low", () => {
+    expect(appliesGoogleLowSignal("priority", "typical")).toBe(false);
+    expect(appliesGoogleLowSignal("priority", undefined)).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ export function allocateCallsPerTick(watches: WeightedWatch[], callsPerTick: num
   if (watches.length === 0) return {};
 
   const totalWeight = watches.reduce((sum, w) => sum + w.weight, 0);
+  if (totalWeight <= 0) return {};
   const exactShares = watches.map((w) => ({ id: w.id, exact: (callsPerTick * w.weight) / totalWeight }));
 
   const allocation: Record<string, number> = {};
