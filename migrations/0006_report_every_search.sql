@@ -1,0 +1,1 @@
+ALTER TABLE watches ADD COLUMN report_every_search INTEGER NOT NULL DEFAULT 0;

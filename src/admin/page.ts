@@ -68,6 +68,7 @@ export function renderAdminPage(): string {
       <input type="email" id="recipientEmail" style="width:100%">
       <label>Priority weight</label>
       <input type="number" id="priorityWeight" value="1" min="1" style="width:60px">
+      <label><input type="checkbox" id="reportEverySearch"> Report every search to my inbox, even non-deals (never sent to the recipient above)</label>
       <details style="margin-top:12px;">
         <summary style="cursor:pointer; color:#8a8172; text-transform:uppercase; font-size:11px;">Advanced (weekend-trip rules)</summary>
         <label><input type="checkbox" id="requireSaturdayArrival"> Must land Saturday (no Friday hotel)</label>
@@ -172,6 +173,7 @@ function openForm(id) {
     document.getElementById("maxPriceCad").value = watch.maxPriceCad;
     document.getElementById("recipientEmail").value = watch.recipientEmail ?? "";
     document.getElementById("priorityWeight").value = watch.priorityWeight;
+    document.getElementById("reportEverySearch").checked = watch.reportEverySearch;
     document.getElementById("requireSaturdayArrival").checked = watch.requireSaturdayArrival;
     document.getElementById("medianThresholdPct").value = watch.medianThresholdPct ?? "";
     document.getElementById("poolType").value = watch.poolType ?? "";
@@ -213,6 +215,7 @@ async function submitForm(e) {
     maxPriceCad: Number(document.getElementById("maxPriceCad").value),
     recipientEmail: document.getElementById("recipientEmail").value || undefined,
     priorityWeight: Number(document.getElementById("priorityWeight").value),
+    reportEverySearch: document.getElementById("reportEverySearch").checked,
     requireSaturdayArrival: document.getElementById("requireSaturdayArrival").checked,
     medianThresholdPct: medianVal ? Number(medianVal) : undefined,
     poolType: document.getElementById("poolType").value || undefined,

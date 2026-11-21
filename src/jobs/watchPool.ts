@@ -13,6 +13,9 @@ export interface NormalizedWatch {
   requireSaturdayArrival: boolean;
   medianThresholdPct: number | null;
   poolType: "priority" | "regular" | null;
+  // When true, every search this watch performs gets reported to the owner
+  // (never to recipientEmail/bccEmail) even when it's not a deal.
+  reportEverySearch: boolean;
 }
 
 export interface WatchCombo {
