@@ -41,6 +41,7 @@ function parseWatchInput(body: any): WatchInput | string {
     requireSaturdayArrival: body.requireSaturdayArrival,
     medianThresholdPct: body.medianThresholdPct,
     poolType: body.poolType,
+    reportEverySearch: body.reportEverySearch,
   };
 }
 

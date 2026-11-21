@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { ALERTS, CALLS_PER_TICK } from "../config";
-import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal } from "./watchPool";
+import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, type WatchCombo } from "./watchPool";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
@@ -12,7 +12,30 @@ import {
   getWatch,
   getWatchPriorityProgressToday,
   incrementWatchPriorityProgressToday,
+  type Watch,
 } from "../lib/watches";
+
+// Always goes to the owner (ALERTS.toEmail), never watch.recipientEmail/bccEmail --
+// a friend watching their own trip should never see "checked, no deal" noise,
+// only the owner who opted a watch into reportEverySearch sees it.
+async function sendSearchReport(
+  env: Env,
+  watch: Pick<Watch, "name">,
+  combo: WatchCombo,
+  result: { isDeal: false; note?: string; price?: number }
+): Promise<void> {
+  const { subject, html } = renderAlertEmail({
+    jobLabel: `${watch.name} (${combo.origin} to ${combo.destination})`,
+    origin: combo.origin,
+    destination: combo.destination,
+    dateOut: combo.dateOut,
+    dateIn: combo.dateIn,
+    isDeal: false,
+    note: result.note,
+    price: result.price,
+  });
+  await sendAlert(env, subject, html, ALERTS.toEmail);
+}
 
 export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   const watch = await getWatch(env, watchId);
@@ -43,7 +66,12 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
     reservation,
     `watch:${watch.id}`
   );
-  if (!offers.length) return;
+  if (!offers.length) {
+    if (watch.reportEverySearch) {
+      await sendSearchReport(env, watch, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` });
+    }
+    return;
+  }
 
   const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
   await logPriceCheck(env, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true, priceInsights);
@@ -51,7 +79,12 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   const median = watch.medianThresholdPct !== null ? await getRollingMedian(env, combo.origin, combo.destination) : null;
   const googleFlagsLow = appliesGoogleLowSignal(watch.poolType, priceInsights?.priceLevel);
 
-  if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) return;
+  if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
+    if (watch.reportEverySearch) {
+      await sendSearchReport(env, watch, combo, { isDeal: false, price: cheapest.price });
+    }
+    return;
+  }
 
   // Resolve the real return-leg times/price on a hit, same pattern as
   // friendWatch.ts -- only spent now that there's an actual deal to send.
@@ -72,7 +105,12 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
     }
   }
 
-  if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) return;
+  if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) {
+    if (watch.reportEverySearch) {
+      await sendSearchReport(env, watch, combo, { isDeal: false, price: finalOffer.price });
+    }
+    return;
+  }
 
   const dedupeKey = `watch:${watch.id}:${combo.dateOut}:${combo.dateIn}:${Math.round(finalOffer.price)}`;
   await recordAlert(env, dedupeKey, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, finalOffer.price, finalOffer.source);

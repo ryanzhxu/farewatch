@@ -23,6 +23,7 @@ export interface WatchInput {
   requireSaturdayArrival?: boolean;
   medianThresholdPct?: number;
   poolType?: "priority" | "regular";
+  reportEverySearch?: boolean;
 }
 
 interface WatchRow {
@@ -43,6 +44,7 @@ interface WatchRow {
   require_saturday_arrival: number;
   median_threshold_pct: number | null;
   pool_type: string | null;
+  report_every_search: number;
 }
 
 export type Watch = NormalizedWatch & {
@@ -90,6 +92,7 @@ function normalizeRow(row: WatchRow): Watch {
     requireSaturdayArrival: row.require_saturday_arrival === 1,
     medianThresholdPct: row.median_threshold_pct,
     poolType: row.pool_type === "priority" || row.pool_type === "regular" ? row.pool_type : null,
+    reportEverySearch: row.report_every_search === 1,
   };
 }
 
@@ -112,8 +115,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await env.DB.prepare(
-    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, report_every_search, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -132,6 +135,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       input.requireSaturdayArrival ? 1 : 0,
       input.medianThresholdPct ?? null,
       input.poolType ?? null,
+      input.reportEverySearch ? 1 : 0,
       now,
       now
     )
@@ -141,7 +145,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
 
 export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
   await env.DB.prepare(
-    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, updated_at = ?
+    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, report_every_search = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -160,6 +164,7 @@ export async function updateWatch(env: Env, id: string, input: WatchInput): Prom
       input.requireSaturdayArrival ? 1 : 0,
       input.medianThresholdPct ?? null,
       input.poolType ?? null,
+      input.reportEverySearch ? 1 : 0,
       new Date().toISOString(),
       id
     )

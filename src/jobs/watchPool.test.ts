@@ -14,6 +14,7 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     requireSaturdayArrival: false,
     medianThresholdPct: null,
     poolType: null,
+    reportEverySearch: false,
     ...overrides,
   };
 }
