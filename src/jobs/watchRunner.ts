@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { ALERTS, CALLS_PER_TICK } from "../config";
-import { buildSimplePool, buildWeekendPool, isDealHit } from "./watchPool";
+import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal } from "./watchPool";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
@@ -21,6 +21,12 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   const pool = watch.poolType === null ? buildSimplePool(watch) : buildWeekendPool(watch, new Date());
   if (pool.length === 0) return;
 
+  // Reservation happens before any pool/cursor state is touched, so a dead
+  // day never advances the priority progress counter or rotation cursor for
+  // nothing (mirrors the deleted weekendRotation.ts's documented ordering).
+  const reservation = await reserveSerpApiCall(env);
+  if (!reservation) return;
+
   let index: number;
   if (watch.poolType === "priority") {
     const progress = await getWatchPriorityProgressToday(env, watch.id);
@@ -30,9 +36,6 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
     index = await consumeCursor(env, watch.id, pool.length);
   }
   const combo = pool[index];
-
-  const reservation = await reserveSerpApiCall(env);
-  if (!reservation) return;
 
   const { offers, priceInsights } = await searchWithRetry(
     env,
@@ -46,7 +49,7 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   await logPriceCheck(env, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true, priceInsights);
 
   const median = watch.medianThresholdPct !== null ? await getRollingMedian(env, combo.origin, combo.destination) : null;
-  const googleFlagsLow = priceInsights?.priceLevel === "low";
+  const googleFlagsLow = appliesGoogleLowSignal(watch.poolType, priceInsights?.priceLevel);
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) return;
 
@@ -103,7 +106,9 @@ export async function runWatchesTick(env: Env): Promise<void> {
   for (const watch of watches) {
     const calls = allocation[watch.id] ?? 0;
     for (let i = 0; i < calls; i++) {
-      await runWatchOnce(env, watch.id);
+      // Isolated per watch so one watch's failure (e.g. a Resend error on
+      // sendAlert) can't abort the whole tick and starve every watch after it.
+      await runWatchOnce(env, watch.id).catch((err: unknown) => console.error("watch run failed", watch.id, err));
     }
   }
 }

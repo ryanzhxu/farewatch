@@ -56,6 +56,10 @@ interface Weekend {
 function fridaysInWindow(start: string, end: string): Weekend[] {
   const weekends: Weekend[] = [];
   let d = new Date(`${start}T00:00:00Z`);
+  // An invalid date's getUTCDay() is NaN, which is never === 5 -- without this
+  // guard the alignment loop below never terminates (a malformed departStart
+  // reaching here, bypassing the form's date-typed input, would hang the tick).
+  if (Number.isNaN(d.getTime())) return [];
   while (d.getUTCDay() !== 5) d = addDays(d, 1);
   const endDate = new Date(`${end}T00:00:00Z`);
   while (d <= endDate) {
@@ -65,7 +69,11 @@ function fridaysInWindow(start: string, end: string): Weekend[] {
   return weekends;
 }
 
-const LONG_WEEKEND_LOOKAHEAD_MONTHS = 24;
+// computeUpcomingLongWeekends only enumerates the first and last calendar year
+// in its [now, now+monthsAhead] range (src/lib/holidays.ts), so anything over
+// 12 silently skips whole years in between. 12 is the proven-safe value the
+// deleted LONG_WEEKEND_SCAN used.
+const LONG_WEEKEND_LOOKAHEAD_MONTHS = 12;
 
 function pushCityVariants(pool: WatchCombo[], watch: NormalizedWatch, dateOut: string, dateIn: string, city: { code: string; nearby: boolean }, saturdayDateOut?: string): void {
   pool.push({ watchId: watch.id, origin: watch.origin, destination: city.code, dateOut, dateIn });
@@ -96,6 +104,12 @@ export function buildWeekendPool(watch: NormalizedWatch, now: Date): WatchCombo[
     }
   }
   return pool;
+}
+
+// Simple watches (poolType null) never had Google's "low" auto-deal signal and
+// must not gain it -- only advanced (pool-type) watches get it.
+export function appliesGoogleLowSignal(poolType: NormalizedWatch["poolType"], priceLevel: string | undefined): boolean {
+  return poolType !== null && priceLevel === "low";
 }
 
 export function isDealHit(

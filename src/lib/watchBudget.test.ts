@@ -22,4 +22,7 @@ describe("allocateCallsPerTick", () => {
     expect(result.b).toBe(1);
     expect(result.c).toBe(0);
   });
+  it("returns {} rather than NaN when every watch has weight 0 (a malformed API call could bypass the form's min=1)", () => {
+    expect(allocateCallsPerTick([{ id: "a", weight: 0 }, { id: "b", weight: 0 }], 3)).toEqual({});
+  });
 });
