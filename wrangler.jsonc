@@ -14,5 +14,7 @@
   ],
   "triggers": {
     "crons": ["0 0,3,7,10,14,17,21 * * *"]
-  }
+  },
+  "routes": [{ "pattern": "admin.ryanxu.dev", "custom_domain": true }],
+  "workers_dev": true
 }
