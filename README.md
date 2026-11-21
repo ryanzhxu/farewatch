@@ -5,71 +5,72 @@ Cloudflare Worker that watches flight prices via SerpApi's Google Flights data a
 **3 free-tier accounts x 7 calls/day = 21 calls/day total**, enforced by a D1 counter
 (`src/lib/quota.ts`) — not a soft target, a hard circuit-breaker per account per day.
 
-## Jobs
+## Watches (the admin-managed system)
+
+Most of what this project watches is now a **`Watch`** — a D1 row, not hardcoded config —
+created, edited, paused, and reprioritized through a password-gated admin page rather than by
+editing code and redeploying.
+
+- **Admin page**: `https://admin.ryanxu.dev` (custom domain) or `<worker>.workers.dev/admin` —
+  HTTP Basic Auth against the `ADMIN_PASSWORD` secret (username is ignored, any value works).
+- **Data model** (`src/lib/watches.ts`, `migrations/0005_watches.sql`): name, origin, a
+  destination that's either a list of specific cities (each with its own "nearby" flag) or a
+  country (resolved to a city list via `src/lib/countries.ts`), a depart/return date window, a
+  price cap, who the alert email goes to, and a priority weight.
+- **Advanced fields** (optional, hidden behind "Advanced" in the form): `requireSaturdayArrival`
+  (land Saturday without a Friday hotel night), `medianThresholdPct` (also alert if X% below
+  that route's rolling median), and `poolType` (`"priority"` = its own daily-reset progress
+  counter, cycling through the whole pool before repeating same-day; `"regular"` = a persistent
+  cross-day cursor). Leaving these unset makes it a simple "cheapest offer under the cap" watch.
+- **Pool-building and deal detection**: `src/jobs/watchPool.ts` (pure, tested) —
+  `buildSimplePool` (plain depart x return x city cross-product) or `buildWeekendPool` (Friday/
+  long-weekend enumeration bounded by the watch's own date window, with per-city Friday vs.
+  Friday+Saturday variants) depending on whether `poolType` is set, and `isDealHit` (flat cap OR
+  median-based OR Google's own "low" price signal).
+- **Orchestration** (`src/jobs/watchRunner.ts`): every cron tick, `runWatchesTick` reads every
+  `active` watch, splits the 21-calls/day budget across them by weight — **largest-remainder
+  allocation, no special carve-out for any watch type; a single active watch always gets the
+  full budget regardless of its weight** (`src/lib/watchBudget.ts`). On an actual deal, it spends
+  one *extra* SerpApi call (`searchSerpApiReturnLeg`) to resolve the real return-flight times and
+  re-validate the price before sending — see "Round-trip search needs two calls" below.
+  Steady-state (non-deal) checks are unaffected; the extra call only fires on the rare hit.
+- **No watch sends an email unless there's an actual deal** — non-deal checks are logged to D1
+  (`price_checks`) silently.
+
+## The two jobs that stayed outside the Watch system
 
 | Job | File | Cron-wired? | Paused? |
 |---|---|---|---|
-| `weekendRotation` | `src/jobs/weekendRotation.ts` | yes | **yes** (`JOB_PAUSED.weekendRotation`) |
-| `friendWatch` | `src/jobs/friendWatch.ts` | yes | **yes** (`JOB_PAUSED.friendWatch`) |
 | `hkgWatch` | `src/jobs/hkgWatch.ts` | no (manual only) | **yes** (`JOB_PAUSED.hkgWatch`) |
 | `cxWatch` | `src/jobs/cxWatch.ts` | no (manual only) | **yes** (`JOB_PAUSED.cxWatch`) |
 
-As of this writing every job is paused — the cron still fires, but each job's own `JOB_PAUSED`
-check returns immediately before touching the SerpApi budget, D1, or sending any email. Flip
-the relevant flag in `src/config.ts` to bring one back.
+- **`hkgWatch`** — single-route watcher, YVR-HKG, 14-day trips, cursor-rotated through every
+  possible departure date up to `HKG_WATCH.lastOutboundDate`. Deal = flat
+  `ALERTS.maxAlertPriceCad` cap, no flight-number matching. Left out of the generic Watch model
+  since nothing asked for it to be folded in.
+- **`cxWatch`** — exact-itinerary watcher for a specific CX865/CX982 outbound + CX983/CX953/
+  CX888 return combo on YVR-CAN, inside two fixed seasonal windows (`CX_WATCH.windows`). Not a
+  price-threshold job at all — it alerts on "did any offer contain these specific flight
+  numbers," any price. Builds its own inline HTML instead of using `renderAlertEmail`, and is the
+  only job that checks `alreadyAlerted` before sending (the generic watch runner just re-sends on
+  every qualifying check, relying on D1's `recordAlert` for history, not dedup-before-send).
 
-1. **`weekendRotation`** — your own weekend-trip watcher. Two pools: a "priority" pool (every
-   upcoming long weekend x every long-weekend destination, checked every single tick, no
-   rotation) and a "regular" pool (ordinary Friday-Sunday weekends x a destination list, too
-   big to check all at once, so a cursor persisted in D1 rotates through it). Nearby
-   destinations (LAS/LAX/SFO) get an extra "depart Saturday morning instead of Friday evening"
-   candidate. Offers are filtered to ones that land Saturday without needing a Friday hotel
-   night (`classifyOffersForLogging`). Deal = flat budget cap, OR X% below that route's rolling
-   median price, OR Google's own "low" price signal. Tunable in `LONG_WEEKEND_SCAN` /
-   `WEEKEND_TRIP_SCAN` in `src/config.ts`.
-
-2. **`friendWatch`** — custom one-off searches for friends, each alerting to their own email
-   (bcc'd to you) instead of your own inbox. A list (`FRIEND_WATCHES` in `src/config.ts`) of
-   `{email, origin, destination, departRange, returnRange, maxPriceCad}`; the pool is every
-   depart-date x return-date combination across every entry, cursor-rotated. Deal = flat price
-   cap, no rolling median. Runs first in the cron tick (claims its calls before
-   `weekendRotation`) — see `FRIEND_WATCH_CALLS_PER_TICK` / `WEEKEND_ROTATION_CALLS_PER_TICK`
-   for how the shared 21/day budget is currently split. On an actual deal, it spends one
-   *extra* SerpApi call (`searchSerpApiReturnLeg`) to resolve the real return-flight times and
-   re-validate the price — see "Round-trip search needs two calls" below. Steady-state
-   (non-deal) checks are unaffected; the extra call only fires on the rare hit.
-
-3. **`hkgWatch`** — single-route watcher, YVR-HKG, 14-day trips, cursor-rotated through every
-   possible departure date up to `HKG_WATCH.lastOutboundDate`. Deal = flat
-   `ALERTS.maxAlertPriceCad` cap, no flight-number matching.
-
-4. **`cxWatch`** — exact-itinerary watcher for a specific CX865/CX982 outbound + CX983/CX953/
-   CX888 return combo on YVR-CAN, inside two fixed seasonal windows (`CX_WATCH.windows`). Not a
-   price-threshold job at all — it alerts on "did any offer contain these specific flight
-   numbers," any price. The only job that still builds its own inline HTML instead of using
-   `renderAlertEmail`, and the only one that checks `alreadyAlerted` before sending (the others
-   just re-send on every qualifying check, relying on D1's `recordAlert` for history, not
-   dedup-before-send).
-
-Every job logs every price it checks to D1 (`price_checks`), so `weekendRotation`'s rolling
-median improves over time per route. **No job sends an email unless there's an actual deal** —
-non-deal checks are logged silently, nothing is ever sent to any inbox just to report "checked,
-nothing found."
+Both are deliberately left as hardcoded, separate code — their matching models (no price
+threshold at all, no D1-backed pool) don't fit the generic Watch shape.
 
 ## Email
 
-`src/lib/email.ts` renders a shared HTML template (`renderAlertEmail`) used by
-`weekendRotation`, `hkgWatch`, and `friendWatch` — "clean editorial" style (cream background,
-Georgia serif headline, dotted route line). Sender is `ALERTS.fromEmail` in `src/config.ts`,
-currently `"FareWatcher" <deals@send.ryanxu.dev>` — `send.ryanxu.dev` is a dedicated sending
-subdomain verified in Resend (DKIM/SPF), deliberately not the root `ryanxu.dev` domain since
-that already has its own MX/mail routing. `sendAlert` takes an optional `to`/`bcc` so
-`friendWatch` can route to a friend's address while still bcc'ing you.
+`src/lib/email.ts` renders a shared HTML template (`renderAlertEmail`) — "clean editorial" style
+(cream background, Georgia serif headline, dotted route line). Sender is `ALERTS.fromEmail` in
+`src/config.ts`, currently `"FareWatcher" <deals@send.ryanxu.dev>` — `send.ryanxu.dev` is a
+dedicated sending subdomain verified in Resend (DKIM/SPF), deliberately not the root
+`ryanxu.dev` domain since that already has its own MX/mail routing. `sendAlert` takes an
+optional `to`/`bcc` so a watch can route to someone else's address while still bcc'ing you.
 
 The Depart/Return section shows weekday + date for both legs, plus takeoff/landing clock times
 (🛫/🛬) when available. Depart's times come from the outbound leg of the primary search;
-Return's times are only populated when a caller spent the extra `searchSerpApiReturnLeg` call
-(see `friendWatch` above) — otherwise that half of the section is just date, no times.
+Return's times are only populated when the extra `searchSerpApiReturnLeg` call ran — otherwise
+that half of the section is just date, no times.
 
 ## Round-trip search needs two calls
 
@@ -94,6 +95,7 @@ wrangler secret put SERPAPI_KEY_2
 wrangler secret put SERPAPI_KEY_3
 wrangler secret put RESEND_API_KEY
 wrangler secret put RUN_TOKEN                     # any random string you choose, protects /run/* endpoints
+wrangler secret put ADMIN_PASSWORD                # protects /admin* (HTTP Basic Auth, any username)
 
 npm run deploy
 ```
@@ -107,18 +109,16 @@ Manual test triggers (replace `<token>` with whatever you set for `RUN_TOKEN`):
 ```
 https://cheap-flights-tracker.<your-account>.workers.dev/run/cx-watch?token=<token>
 https://cheap-flights-tracker.<your-account>.workers.dev/run/hkg-watch?token=<token>
-https://cheap-flights-tracker.<your-account>.workers.dev/run/weekend-rotation?token=<token>
-https://cheap-flights-tracker.<your-account>.workers.dev/run/friend-watch?token=<token>
 https://cheap-flights-tracker.<your-account>.workers.dev/run/test-email?token=<token>
 ```
 
 `/run/test-email` sends a fabricated "deal found" sample to your own inbox only — no SerpApi
-calls, doesn't touch any real job's state or any friend's inbox. Useful for previewing template
-changes before deploying.
+calls, doesn't touch any real watch's state or any friend's inbox. Useful for previewing
+template changes before deploying.
 
 The cron trigger (`wrangler.jsonc` -> `triggers.crons`) fires 7x/day
-(`0 0,3,7,10,14,17,21 * * *` UTC). Each tick: `friendWatch` runs first and claims its calls from
-the shared budget, then `weekendRotation` takes whatever's left.
+(`0 0,3,7,10,14,17,21 * * *` UTC) and calls `runWatchesTick` — every active watch's share of the
+tick, per its weight.
 
 ## Known gaps / things to verify before trusting this fully
 
@@ -132,5 +132,5 @@ the shared budget, then `weekendRotation` takes whatever's left.
   aren't shifted to an "observed" weekday when they fall on a weekend — they're only treated as
   long weekends when the actual date lands on a Monday or Friday. Good enough for this use case
   since most real long weekends in BC come from the Monday-holiday pattern anyway.
-- **No dashboard** — this is backend/cron only. The data in `price_checks` is there if/when you
-  want to add a calendar-heatmap view on top.
+- **No dashboard beyond the admin page's budget-split table** — the data in `price_checks` is
+  there if/when you want to add a calendar-heatmap view on top.
