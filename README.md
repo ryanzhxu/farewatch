@@ -11,7 +11,7 @@ Most of what this project watches is now a **`Watch`** — a D1 row, not hardcod
 created, edited, paused, and reprioritized through a password-gated admin page rather than by
 editing code and redeploying.
 
-- **Admin page**: `https://admin.ryanxu.dev` (custom domain) or `<worker>.workers.dev/admin` —
+- **Admin page**: `https://farewatcher.ryanxu.dev` (custom domain) or `<worker>.workers.dev/admin` —
   HTTP Basic Auth against the `ADMIN_PASSWORD` secret (username is ignored, any value works).
 - **Data model** (`src/lib/watches.ts`, `migrations/0005_watches.sql`): name, origin, a
   destination that's either a list of specific cities (each with its own "nearby" flag) or a
@@ -34,6 +34,18 @@ editing code and redeploying.
   one *extra* SerpApi call (`searchSerpApiReturnLeg`) to resolve the real return-flight times and
   re-validate the price before sending — see "Round-trip search needs two calls" below.
   Steady-state (non-deal) checks are unaffected; the extra call only fires on the rare hit.
+- **One search can serve several watches** (`runWatchesTick`, phase 2). A tick runs in two phases:
+  phase 1 spends the tick's calls, stepping each watch's cursor past any combo already bought in
+  this same tick (`MAX_COVERED_SKIPS`) so no two watches pay for the same search; phase 2 scores
+  every watch against the responses its neighbours just paid for (`shareableCombos`), spending no
+  further calls. Two watches on different trips that happen to overlap on a route and date — a
+  YYZ-only watch and an anywhere-in-Canada watch, say — cost one call between them, and each is
+  judged against its own cap and emails its own recipient. **Nothing is read back from
+  `price_checks`**: a borrowed response is seconds old, from the same tick, so no stale price ever
+  drives a decision. `price_checks` is still written once per *paid* search only, never on the
+  shared path, so a borrowed response can't skew the rolling median both watches read from.
+  `reportEverySearch` also stays on the paid path — it means "the searches this watch bought",
+  and firing it per borrowed result would multiply the owner's inbox by the overlap count.
 - **No watch sends an email unless there's an actual deal** — non-deal checks are logged to D1
   (`price_checks`) silently.
 
