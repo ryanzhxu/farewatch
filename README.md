@@ -4,6 +4,11 @@ Cloudflare Worker that watches flight prices via SerpApi's Google Flights data a
 (or a friend) when something good shows up. Everything shares one daily SerpApi call budget:
 **3 free-tier accounts x 7 calls/day = 21 calls/day total**, enforced by a D1 counter
 (`src/lib/quota.ts`) — not a soft target, a hard circuit-breaker per account per day.
+`reserveSerpApiCall` hands each call to whichever account has spent the **least** today
+(`accountsByLeastUsed`). Trying them in fixed order instead drains them unevenly — on any day that
+doesn't spend the full 21, the first account absorbs every call and the last never runs — which
+burns one account's 250-search *monthly* allowance weeks before the others'. Observed 2026-11-23
+before the fix: 250/54/42 used across the three accounts, i.e. one dead account and two idle ones.
 
 ## Watches (the admin-managed system)
 
