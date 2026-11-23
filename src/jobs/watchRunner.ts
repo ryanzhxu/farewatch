@@ -1,6 +1,15 @@
 import type { Env } from "../env";
+import type { FlightOffer, PriceInsights } from "../types";
 import { ALERTS, CALLS_PER_TICK } from "../config";
-import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, type WatchCombo } from "./watchPool";
+import {
+  buildSimplePool,
+  buildWeekendPool,
+  isDealHit,
+  appliesGoogleLowSignal,
+  comboKey,
+  shareableCombos,
+  type WatchCombo,
+} from "./watchPool";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
@@ -10,6 +19,7 @@ import { renderAlertEmail, sendAlert } from "../lib/email";
 import {
   listActiveWatches,
   getWatch,
+  type Watch,
   getWatchPriorityProgressToday,
   incrementWatchPriorityProgressToday,
 } from "../lib/watches";
@@ -35,50 +45,44 @@ async function sendSearchReport(
   await sendAlert(env, subject, html, ALERTS.toEmail);
 }
 
-export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
-  const watch = await getWatch(env, watchId);
-  if (!watch) return;
+// One tick's paid-for searches, keyed by comboKey. A watch whose pool contains
+// a key another watch already bought this tick gets scored off that response
+// for free -- it is seconds old, so no stale price ever drives a decision.
+interface TickSearch {
+  combo: WatchCombo;
+  offers: FlightOffer[];
+  priceInsights?: PriceInsights;
+  paidByWatchId: string;
+}
 
-  const pool = watch.poolType === null ? buildSimplePool(watch) : buildWeekendPool(watch, new Date());
-  if (pool.length === 0) return;
+// A watch can only collide with the other calls in its own tick, so skipping
+// further than that can never find anything new to avoid.
+const MAX_COVERED_SKIPS = CALLS_PER_TICK;
 
-  // Reservation happens before any pool/cursor state is touched, so a dead
-  // day never advances the priority progress counter or rotation cursor for
-  // nothing (mirrors the deleted weekendRotation.ts's documented ordering).
-  const reservation = await reserveSerpApiCall(env);
-  if (!reservation) return;
-
-  let index: number;
-  if (watch.poolType === "priority") {
-    const progress = await getWatchPriorityProgressToday(env, watch.id);
-    await incrementWatchPriorityProgressToday(env, watch.id);
-    index = progress % pool.length;
-  } else {
-    index = await consumeCursor(env, watch.id, pool.length);
-  }
-  const combo = pool[index];
-
-  const { offers, priceInsights } = await searchWithRetry(
-    env,
-    { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
-    reservation,
-    `watch:${watch.id}`
-  );
+// `allowReports` is false on the shared path: reportEverySearch means "tell me
+// about the searches this watch paid for", and firing it for every borrowed
+// result would multiply the owner's inbox by the number of overlapping watches.
+async function evaluateForWatch(
+  env: Env,
+  watch: Watch,
+  combo: WatchCombo,
+  offers: FlightOffer[],
+  priceInsights: PriceInsights | undefined,
+  allowReports: boolean
+): Promise<void> {
   if (!offers.length) {
-    if (watch.reportEverySearch) {
+    if (watch.reportEverySearch && allowReports) {
       await sendSearchReport(env, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` });
     }
     return;
   }
 
   const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
-  await logPriceCheck(env, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true, priceInsights);
-
   const median = watch.medianThresholdPct !== null ? await getRollingMedian(env, combo.origin, combo.destination) : null;
   const googleFlagsLow = appliesGoogleLowSignal(watch.poolType, priceInsights?.priceLevel);
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
-    if (watch.reportEverySearch) {
+    if (watch.reportEverySearch && allowReports) {
       await sendSearchReport(env, combo, { isDeal: false, price: cheapest.price });
     }
     return;
@@ -104,7 +108,7 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   }
 
   if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) {
-    if (watch.reportEverySearch) {
+    if (watch.reportEverySearch && allowReports) {
       await sendSearchReport(env, combo, { isDeal: false, price: finalOffer.price });
     }
     return;
@@ -132,6 +136,59 @@ export async function runWatchOnce(env: Env, watchId: string): Promise<void> {
   await sendAlert(env, subject, html, watch.recipientEmail ?? ALERTS.toEmail, watch.bccEmail ?? undefined);
 }
 
+function poolFor(watch: Watch): WatchCombo[] {
+  return watch.poolType === null ? buildSimplePool(watch) : buildWeekendPool(watch, new Date());
+}
+
+// Spends exactly one SerpApi call for `watchId`. `searched` carries the tick's
+// already-bought searches; this call steps past them so the budget always buys
+// ground nobody has covered yet, falling back to a re-search if the whole skip
+// window is covered (an idle call would waste scarcer quota than a repeat).
+export async function runWatchOnce(env: Env, watchId: string, searched = new Map<string, TickSearch>()): Promise<void> {
+  const watch = await getWatch(env, watchId);
+  if (!watch) return;
+
+  const pool = poolFor(watch);
+  if (pool.length === 0) return;
+
+  // Reservation happens before any pool/cursor state is touched, so a dead
+  // day never advances the priority progress counter or rotation cursor for
+  // nothing (mirrors the deleted weekendRotation.ts's documented ordering).
+  const reservation = await reserveSerpApiCall(env);
+  if (!reservation) return;
+
+  const nextIndex = async (): Promise<number> => {
+    if (watch.poolType === "priority") {
+      const progress = await getWatchPriorityProgressToday(env, watch.id);
+      await incrementWatchPriorityProgressToday(env, watch.id);
+      return progress % pool.length;
+    }
+    return consumeCursor(env, watch.id, pool.length);
+  };
+
+  let combo = pool[await nextIndex()];
+  for (let skipped = 0; skipped < MAX_COVERED_SKIPS && searched.has(comboKey(combo)); skipped++) {
+    combo = pool[await nextIndex()];
+  }
+
+  const { offers, priceInsights } = await searchWithRetry(
+    env,
+    { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
+    reservation,
+    `watch:${watch.id}`
+  );
+  searched.set(comboKey(combo), { combo, offers, priceInsights, paidByWatchId: watch.id });
+
+  if (offers.length) {
+    const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
+    // Logged once per paid search, never on the shared path -- a second row for
+    // the same response would skew the rolling median both watches read from.
+    await logPriceCheck(env, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, cheapest, true, priceInsights);
+  }
+
+  await evaluateForWatch(env, watch, combo, offers, priceInsights, true);
+}
+
 export async function runWatchesTick(env: Env): Promise<void> {
   const watches = await listActiveWatches(env);
   if (watches.length === 0) return;
@@ -139,12 +196,27 @@ export async function runWatchesTick(env: Env): Promise<void> {
   const weighted: WeightedWatch[] = watches.map((w) => ({ id: w.id, weight: w.priorityWeight }));
   const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
 
+  // Phase 1 -- spend the tick's calls, never twice on the same search.
+  const searched = new Map<string, TickSearch>();
   for (const watch of watches) {
     const calls = allocation[watch.id] ?? 0;
     for (let i = 0; i < calls; i++) {
       // Isolated per watch so one watch's failure (e.g. a Resend error on
       // sendAlert) can't abort the whole tick and starve every watch after it.
-      await runWatchOnce(env, watch.id).catch((err: unknown) => console.error("watch run failed", watch.id, err));
+      await runWatchOnce(env, watch.id, searched).catch((err: unknown) => console.error("watch run failed", watch.id, err));
+    }
+  }
+
+  // Phase 2 -- score every watch against the searches its neighbours paid for,
+  // spending no further calls. This is where one search serves two trips.
+  const searchedKeys = new Set(searched.keys());
+  for (const watch of watches) {
+    const ownKeys = new Set([...searched.values()].filter((s) => s.paidByWatchId === watch.id).map((s) => comboKey(s.combo)));
+    for (const combo of shareableCombos(poolFor(watch), searchedKeys, ownKeys)) {
+      const shared = searched.get(comboKey(combo))!;
+      await evaluateForWatch(env, watch, combo, shared.offers, shared.priceInsights, false).catch((err: unknown) =>
+        console.error("shared evaluation failed", watch.id, err)
+      );
     }
   }
 }

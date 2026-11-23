@@ -109,6 +109,23 @@ export function buildWeekendPool(watch: NormalizedWatch, now: Date): WatchCombo[
   return pool;
 }
 
+// Identity of one SerpApi search. Two watches asking for the same route on the
+// same dates produce the same key, which is what lets a single paid call be
+// scored for both of them within a tick (see runWatchesTick).
+export function comboKey(c: Pick<WatchCombo, "origin" | "destination" | "dateOut" | "dateIn">): string {
+  return `${c.origin}:${c.destination}:${c.dateOut}:${c.dateIn}`;
+}
+
+// Of the searches already paid for this tick, the ones that also sit in this
+// watch's pool and weren't bought by this watch itself -- each can be scored
+// for it at no extra API cost, off a response fetched seconds ago.
+export function shareableCombos(pool: WatchCombo[], searchedKeys: Set<string>, ownKeys: Set<string>): WatchCombo[] {
+  return pool.filter((c) => {
+    const key = comboKey(c);
+    return searchedKeys.has(key) && !ownKeys.has(key);
+  });
+}
+
 // Simple watches (poolType null) never had Google's "low" auto-deal signal and
 // must not gain it -- only advanced (pool-type) watches get it.
 export function appliesGoogleLowSignal(poolType: NormalizedWatch["poolType"], priceLevel: string | undefined): boolean {

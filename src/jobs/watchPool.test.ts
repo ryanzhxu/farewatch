@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, type NormalizedWatch } from "./watchPool";
+import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, comboKey, shareableCombos, type NormalizedWatch } from "./watchPool";
 
 function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
   return {
@@ -123,5 +123,41 @@ describe("appliesGoogleLowSignal", () => {
   it("is false when Google's price level isn't low", () => {
     expect(appliesGoogleLowSignal("priority", "typical")).toBe(false);
     expect(appliesGoogleLowSignal("priority", undefined)).toBe(false);
+  });
+});
+
+describe("comboKey", () => {
+  it("is identical for two watches wanting the same route and dates", () => {
+    const ruther = buildSimplePool(baseWatch({ id: "ruther" }))[0];
+    const shlok = buildSimplePool(baseWatch({ id: "shlok" }))[0];
+    expect(comboKey(ruther)).toBe(comboKey(shlok));
+  });
+
+  it("distinguishes combos that differ only by return date", () => {
+    const pool = buildSimplePool(baseWatch({}));
+    const sameDepart = pool.filter((c) => c.dateOut === pool[0].dateOut);
+    expect(comboKey(sameDepart[0])).not.toBe(comboKey(sameDepart[1]));
+  });
+});
+
+describe("shareableCombos", () => {
+  const pool = buildSimplePool(baseWatch({ id: "shlok" }));
+
+  it("returns a combo another watch already searched this tick", () => {
+    const searched = new Set([comboKey(pool[2])]);
+    const shared = shareableCombos(pool, searched, new Set());
+    expect(shared.map(comboKey)).toEqual([comboKey(pool[2])]);
+  });
+
+  it("excludes the searches this watch paid for itself", () => {
+    const searched = new Set([comboKey(pool[0]), comboKey(pool[1])]);
+    const own = new Set([comboKey(pool[0])]);
+    const shared = shareableCombos(pool, searched, own);
+    expect(shared.map(comboKey)).toEqual([comboKey(pool[1])]);
+  });
+
+  it("excludes searches that are not in this watch's pool", () => {
+    const shared = shareableCombos(pool, new Set(["YVR:YUL:2026-12-19:2027-01-04"]), new Set());
+    expect(shared).toEqual([]);
   });
 });
