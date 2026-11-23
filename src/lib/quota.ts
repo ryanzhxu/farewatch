@@ -21,15 +21,30 @@ function accounts(env: Env): Account[] {
   ];
 }
 
-// Tries each SerpApi account in order, reserving one call against whichever
-// account still has budget left today. Skips any account already marked
-// exhausted (see markAccountExhausted) even if its local daily counter hasn't
-// hit CALLS_PER_ACCOUNT_PER_DAY yet. Returns that account's reservation, or
-// null once every account is exhausted or spent for the day.
+// Least-used account first. Trying them in fixed declaration order instead
+// drains them unevenly -- on a day that doesn't spend the full budget the
+// first account absorbs every call and the last never runs -- which burns one
+// account's 250-search monthly allowance weeks before the others' (observed
+// 2026-11-23: 250/54/42 across the three accounts). Ties keep declaration
+// order so the rotation stays deterministic.
+export function accountsByLeastUsed<T extends { name: string }>(list: T[], usage: Record<string, number>): T[] {
+  return list.map((a, i) => ({ a, i })).sort((x, y) => (usage[x.a.name] ?? 0) - (usage[y.a.name] ?? 0) || x.i - y.i).map(({ a }) => a);
+}
+
+// Reserves one call against whichever account has spent the least today.
+// Skips any account already marked exhausted (see markAccountExhausted) even
+// if its local daily counter hasn't hit CALLS_PER_ACCOUNT_PER_DAY yet.
+// Returns that account's reservation, or null once every account is exhausted
+// or spent for the day.
 export async function reserveSerpApiCall(env: Env): Promise<SerpApiReservation | null> {
   const day = new Date().toISOString().slice(0, 10);
 
-  for (const { name, key } of accounts(env)) {
+  const { results } = await env.DB.prepare(`SELECT account, calls_used FROM call_budget_accounts WHERE day = ?`)
+    .bind(day)
+    .all<{ account: string; calls_used: number }>();
+  const usage = Object.fromEntries(results.map((r) => [r.account, r.calls_used]));
+
+  for (const { name, key } of accountsByLeastUsed(accounts(env), usage)) {
     const exhausted = await env.DB.prepare(`SELECT 1 FROM account_exhausted WHERE day = ? AND account = ?`)
       .bind(day, name)
       .first();
