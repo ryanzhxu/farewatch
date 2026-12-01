@@ -3,13 +3,28 @@ import { runCxWatch } from "./jobs/cxWatch";
 import { runHkgWatchTick } from "./jobs/hkgWatch";
 import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
+import { hcPing } from "./hcPing";
 import { checkBasicAuth } from "./admin/auth";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(runWatchesTick(env).catch((err: unknown) => console.error("watches tick failed", err)));
+    // Still inside waitUntil, so the handler returns immediately as before --
+    // the pings just bracket the same work. The catch is preserved: a failing
+    // tick is logged AND reported, rather than only logged where nothing reads it.
+    ctx.waitUntil(
+      (async () => {
+        await hcPing(env, "start");
+        try {
+          await runWatchesTick(env);
+          await hcPing(env, "0");
+        } catch (err: unknown) {
+          console.error("watches tick failed", err);
+          await hcPing(env, "1", String(err));
+        }
+      })(),
+    );
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
