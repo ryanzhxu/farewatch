@@ -75,6 +75,39 @@ export async function markAccountExhausted(env: Env, account: string): Promise<v
   await env.DB.prepare(`INSERT OR IGNORE INTO account_exhausted (day, account) VALUES (?, ?)`).bind(day, account).run();
 }
 
+// Same least-used-account fallback as searchWithRetry, but for a call whose
+// response isn't a SerpApiSearchResult (the calendar engine returns a price
+// series). Deliberately a separate function rather than a generalization of
+// searchWithRetry: that one is on the live sweep path and has no tests of its
+// own, so refactoring it to add an opt-in feature would put today's working
+// behaviour at risk for no benefit. `onEmpty` supplies the "gave up" value
+// since there's no universal empty for T.
+export async function callWithAccountFallback<T>(
+  env: Env,
+  reservation: SerpApiReservation,
+  logLabel: string,
+  call: (apiKey: string) => Promise<T>,
+  onEmpty: () => T
+): Promise<T> {
+  let current = reservation;
+  for (;;) {
+    try {
+      return await call(current.key);
+    } catch (err) {
+      if (err instanceof SerpApiQuotaExhaustedError) {
+        console.error(`account ${current.name} out of searches, falling through: ${err.message}`);
+        await markAccountExhausted(env, current.name);
+        const next = await reserveSerpApiCall(env);
+        if (!next) return onEmpty();
+        current = next;
+        continue;
+      }
+      console.error(`${logLabel} call failed`, err);
+      return onEmpty();
+    }
+  }
+}
+
 // Performs one SerpApi search using `reservation`, falling through to the next
 // available account (and marking the current one exhausted) if SerpApi
 // reports it's actually out of searches -- so a single dead account doesn't

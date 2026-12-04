@@ -1,0 +1,204 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createTestEnv, insertWatch, stubNetwork, type TestDb } from "./fakeD1";
+
+// CALENDAR_SCREENING_ENABLED is a module constant, so the only way to exercise
+// both sides of the gate is to substitute it. Everything else in config stays
+// real so the budget arithmetic under test is the production arithmetic.
+const screening = { enabled: false };
+vi.mock("../src/config", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return {
+    ...actual,
+    get CALENDAR_SCREENING_ENABLED() {
+      return screening.enabled;
+    },
+  };
+});
+
+const { runWatchOnce } = await import("../src/jobs/watchRunner");
+
+// What the real engine returns for a fixed trip length: one point per departure
+// date in the range, the return being departure + length. Recorded shape from
+// the live call on 2026-12-03.
+function calendarPrices(tripLengthDays: number, priceFor: (departure: string) => number) {
+  const prices = [];
+  for (let day = 19; day <= 26; day++) {
+    const departure = `2026-12-${day}`;
+    const ret = new Date(Date.parse(`${departure}T00:00:00Z`) + tripLengthDays * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    prices.push({ outbound_date: departure, return_date: ret, price: priceFor(departure), low_price: false });
+  }
+  return { prices };
+}
+
+const flightsResponse = {
+  best_flights: [
+    {
+      price: 444,
+      flights: [
+        {
+          flight_number: "AC 123",
+          departure_airport: { time: "2026-12-26 08:00" },
+          arrival_airport: { time: "2026-12-26 16:00" },
+        },
+      ],
+    },
+  ],
+  price_insights: { lowest_price: 420, price_level: "low" },
+};
+
+let db: TestDb;
+let env: unknown;
+
+beforeEach(() => {
+  screening.enabled = false;
+  const made = createTestEnv();
+  env = made.env;
+  db = made.db;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("runWatchOnce with screening disabled", () => {
+  it("searches the google_flights engine and never touches the calendar engine", async () => {
+    // The production default, asserted at runtime rather than inferred from
+    // the flag's value: a watch the calendar WOULD suit must still go direct.
+    const id = insertWatch(db);
+    const net = stubNetwork({ flights: () => flightsResponse });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls.map((c) => c.engine)).toEqual(["google_flights"]);
+  });
+
+  it("prices exactly one date pair from the cartesian pool", async () => {
+    const id = insertWatch(db);
+    const net = stubNetwork({ flights: () => flightsResponse });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls[0].params.outbound_date).toBe("2026-12-19");
+    expect(net.calls[0].params.return_date).toBe("2027-01-04");
+  });
+});
+
+describe("runWatchOnce with screening enabled", () => {
+  beforeEach(() => {
+    screening.enabled = true;
+  });
+
+  it("spends one calendar call and no second call when nothing is near the cap", async () => {
+    // The saving, end to end. Cap is $500 and every price here is above it, so
+    // the sweep must stop after the screen.
+    const id = insertWatch(db);
+    const net = stubNetwork({ calendar: () => calendarPrices(9, () => 900) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls.map((c) => c.engine)).toEqual(["google_flights_calendar"]);
+    expect(net.emails).toHaveLength(0);
+  });
+
+  it("confirms a promising date pair with a real search on exactly that pair", async () => {
+    // The first query off the cursor is the 9-day trip, where only
+    // Dec 26 -> Jan 4 lands inside the Jan 4-12 return window. Everything
+    // else is cheaper here, so a stage-two call on any other date would mean
+    // the return-window filter leaked.
+    const id = insertWatch(db);
+    const net = stubNetwork({
+      calendar: () => calendarPrices(9, (d) => (d === "2026-12-26" ? 444 : 100)),
+      flights: () => flightsResponse,
+    });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls.map((c) => c.engine)).toEqual(["google_flights_calendar", "google_flights"]);
+    expect(net.calls[1].params.outbound_date).toBe("2026-12-26");
+    expect(net.calls[1].params.return_date).toBe("2027-01-04");
+  });
+
+  it("emails the deal once the confirming search agrees it is one", async () => {
+    const id = insertWatch(db);
+    const net = stubNetwork({
+      calendar: () => calendarPrices(9, (d) => (d === "2026-12-26" ? 444 : 100)),
+      flights: () => flightsResponse,
+    });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.emails).toHaveLength(1);
+  });
+
+  it("logs one price_checks row, not one per screened date pair", async () => {
+    // Writing all eight screened points would redefine getRollingMedian from
+    // "cheapest for this date pair" to "lowest in the window" and corrupt
+    // medianThresholdPct alerting for every watch that reads it.
+    const id = insertWatch(db);
+    const net = stubNetwork({
+      calendar: () => calendarPrices(9, (d) => (d === "2026-12-26" ? 444 : 100)),
+      flights: () => flightsResponse,
+    });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    const rows = db.sqlite.prepare("SELECT origin, destination, date_out, date_in, price FROM price_checks").all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ date_out: "2026-12-26", date_in: "2027-01-04", price: 444 });
+  });
+
+  it("keeps a single-date watch on the direct path even while enabled", async () => {
+    // The shlok_canada shape: one departure date, one return date, so the
+    // calendar ties on cost and returns less. Must not take the new path.
+    const id = insertWatch(db, {
+      id: "w-shlok",
+      destinations: JSON.stringify(["YUL", "YYC", "YEG", "YOW", "YHZ", "YWG", "YQB"].map((code) => ({ code, nearby: false }))),
+      depart_start: "2026-12-24",
+      depart_end: "2026-12-24",
+      return_start: "2026-12-28",
+      return_end: "2026-12-28",
+    });
+    const net = stubNetwork({ flights: () => flightsResponse });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls.map((c) => c.engine)).toEqual(["google_flights"]);
+  });
+
+  it("spends nothing at all once the day's budget is exhausted", async () => {
+    const id = insertWatch(db);
+    // 7 calls per account x 3 accounts, all already spent today.
+    const today = new Date().toISOString().slice(0, 10);
+    for (const account of ["a", "b", "c"]) {
+      db.sqlite
+        .prepare("INSERT INTO call_budget_accounts (day, account, calls_used) VALUES (?, ?, 7)")
+        .run(today, account);
+    }
+    const net = stubNetwork({ calendar: () => calendarPrices(9, () => 100) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls).toHaveLength(0);
+  });
+
+  it("advances the rotation cursor so consecutive sweeps screen different trip lengths", async () => {
+    const id = insertWatch(db);
+    const net = stubNetwork({ calendar: () => calendarPrices(9, () => 900) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls.map((c) => c.params.round_trip_days)).toEqual(["9", "10"]);
+  });
+});

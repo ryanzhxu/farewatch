@@ -32,10 +32,17 @@ export const ALERTS = {
   // send.ryanxu.dev verified in Resend 2026-11-20 (DNS records added via
   // Cloudflare) -- deliberately a subdomain, not the root, since ryanxu.dev's
   // root already has its own MX/SPF for real mail.
-  fromEmail: "FareWatcher <deals@send.ryanxu.dev>",
-  toEmail: "ryanxu.dev@gmail.com",
+  fromEmail: "Farewatch <farewatch@send.ryanxu.dev>",
+  toEmail: "ryan.xu282@gmail.com",
   maxAlertPriceCad: 400,
 };
+
+// Opt-in calendar screening (src/jobs/calendarPlan.ts). OFF means every watch
+// sweeps exactly as it does today -- the gate is sweepStrategy(), which returns
+// "direct" unconditionally while this is false, so no watch can take the new
+// path by accident. Flip to true to enable; only simple-pool watches whose plan
+// costs strictly fewer calls than the direct sweep will actually use it.
+export const CALENDAR_SCREENING_ENABLED = false;
 
 // 3 SerpApi free-tier accounts, 7/day each (250/month, with margin) = 21/day total.
 export const CALLS_PER_ACCOUNT_PER_DAY = 7;
