@@ -1,9 +1,8 @@
 import type { Env } from "../env";
-import { CX_WATCH } from "../config";
-import { searchSerpApi } from "../providers/serpapi";
-import { searchIgnav } from "../providers/ignav";
+import { CX_WATCH, JOB_PAUSED } from "../config";
+import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
 import { logPriceCheck, alreadyAlerted, recordAlert } from "../lib/db";
-import { sendAlert } from "../lib/email";
+import { sendAlert, escapeHtml } from "../lib/email";
 import { addDays, toDateString } from "../lib/dates";
 
 function candidateDatesForWindow(
@@ -28,6 +27,7 @@ function candidateDatesForWindow(
 }
 
 export async function runCxWatch(env: Env): Promise<void> {
+  if (JOB_PAUSED.cxWatch) return;
   const now = new Date();
   const year = now.getUTCFullYear();
 
@@ -35,13 +35,15 @@ export async function runCxWatch(env: Env): Promise<void> {
     const candidates = candidateDatesForWindow(year, window);
     for (const { dateOut, dateIn } of candidates) {
       if (new Date(dateOut) < now) continue;
+      const reservation = await reserveSerpApiCall(env);
+      if (!reservation) return; // every account's daily budget is exhausted; nothing else to do this run
 
-      const results = await Promise.allSettled([
-        searchSerpApi({ origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn }, env),
-        searchIgnav({ origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn }, env),
-      ]);
-
-      const offers = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+      const { offers, priceInsights } = await searchWithRetry(
+        env,
+        { origin: CX_WATCH.origin, destination: CX_WATCH.destination, dateOut, dateIn },
+        reservation,
+        "cx_watch"
+      );
       const matching = offers.filter((o) => {
         const normalized = o.flightNumbers.map((f) => f.replace(/\s/g, "").toUpperCase());
         const hasOutbound = CX_WATCH.outboundFlightNumbers.some((fn) => normalized.includes(fn));
@@ -50,7 +52,17 @@ export async function runCxWatch(env: Env): Promise<void> {
       });
 
       for (const offer of offers) {
-        await logPriceCheck(env, "cx_watch", CX_WATCH.origin, CX_WATCH.destination, dateOut, dateIn, offer, matching.includes(offer));
+        await logPriceCheck(
+          env,
+          "cx_watch",
+          CX_WATCH.origin,
+          CX_WATCH.destination,
+          dateOut,
+          dateIn,
+          offer,
+          matching.includes(offer),
+          priceInsights
+        );
       }
 
       if (matching.length === 0) continue;
@@ -66,8 +78,12 @@ export async function runCxWatch(env: Env): Promise<void> {
          <ul>
            <li>Depart: ${dateOut}</li>
            <li>Return: ${dateIn}</li>
-           <li>Price: $${cheapest.price} ${cheapest.currency} (source: ${cheapest.source})</li>
-         </ul>`
+           <li>Price: $${cheapest.price} ${cheapest.currency}</li>
+         </ul>
+         <details>
+           <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full SerpApi flight data</summary>
+           <pre style="margin:10px 0 0 0; padding:12px; background-color:#f0ece2; border-radius:4px; font-size:11px; line-height:1.5; color:#5a5346; white-space:pre-wrap; word-break:break-word;">${escapeHtml(JSON.stringify(cheapest.raw, null, 2))}</pre>
+         </details>`
       );
       await recordAlert(
         env,
