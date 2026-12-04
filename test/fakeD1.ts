@@ -1,0 +1,163 @@
+import { DatabaseSync } from "node:sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * A D1-shaped facade over a real in-memory SQLite database, with the project's
+ * own migrations applied.
+ *
+ * Deliberately not a stub that pattern-matches SQL strings. Those pass whatever
+ * query you feed them, so they prove the code issued a statement rather than
+ * that the statement does the right thing -- a typo'd column or a WHERE clause
+ * that matches nothing both look like success. Running the real migrations
+ * against real SQLite means the budget ledger's `calls_used < ?` guard, the
+ * INSERT OR IGNORE semantics, and the rotation cursor's arithmetic all behave
+ * here as they do in production.
+ *
+ * Lives under test/ because tsconfig.json only includes src/, which keeps Node
+ * built-ins like node:sqlite out of the Worker's type surface.
+ */
+export interface TestDb {
+  DB: unknown;
+  sqlite: DatabaseSync;
+  /** Every statement executed, in order -- for asserting what the code did. */
+  statements: string[];
+}
+
+function applyMigrations(db: DatabaseSync): void {
+  const dir = join(process.cwd(), "migrations");
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    db.exec(readFileSync(join(dir, file), "utf8"));
+  }
+}
+
+export function createTestDb(): TestDb {
+  const sqlite = new DatabaseSync(":memory:");
+  applyMigrations(sqlite);
+  const statements: string[] = [];
+
+  const execute = (sql: string, params: unknown[]) => {
+    statements.push(sql.trim().replace(/\s+/g, " "));
+    const stmt = sqlite.prepare(sql);
+    const bound = params.map((p) => (p === undefined ? null : p)) as never[];
+    const isRead = /^\s*SELECT/i.test(sql);
+    if (isRead) {
+      const rows = stmt.all(...bound);
+      return { rows, changes: 0 };
+    }
+    const info = stmt.run(...bound);
+    return { rows: [], changes: Number(info.changes ?? 0) };
+  };
+
+  const statement = (sql: string, params: unknown[] = []) => ({
+    bind: (...args: unknown[]) => statement(sql, args),
+    all: async () => ({ results: execute(sql, params).rows }),
+    first: async () => {
+      const { rows } = execute(sql, params);
+      return rows[0] ?? null;
+    },
+    run: async () => ({ meta: { changes: execute(sql, params).changes } }),
+  });
+
+  return { DB: { prepare: (sql: string) => statement(sql) }, sqlite, statements };
+}
+
+export interface FakeEnvOptions {
+  db?: TestDb;
+}
+
+export function createTestEnv(options: FakeEnvOptions = {}) {
+  const db = options.db ?? createTestDb();
+  return {
+    env: {
+      DB: db.DB,
+      SERPAPI_KEY: "key-a",
+      SERPAPI_KEY_2: "key-b",
+      SERPAPI_KEY_3: "key-c",
+      IGNAV_API_KEY: "ignav",
+      RESEND_API_KEY: "resend",
+      RUN_TOKEN: "token",
+      ADMIN_PASSWORD: "pw",
+    } as never,
+    db,
+  };
+}
+
+/** Inserts a watch row directly, bypassing the admin API's validation. */
+export function insertWatch(
+  db: TestDb,
+  overrides: Partial<Record<string, unknown>> = {}
+): string {
+  const row = {
+    id: "w-test",
+    name: "Test watch",
+    origin: "YVR",
+    destination_type: "cities",
+    destinations: JSON.stringify([{ code: "YYZ", nearby: false }]),
+    depart_start: "2026-12-19",
+    depart_end: "2026-12-26",
+    return_start: "2027-01-04",
+    return_end: "2027-01-12",
+    max_price_cad: 500,
+    recipient_email: null,
+    bcc_email: null,
+    priority_weight: 1,
+    active: 1,
+    require_saturday_arrival: 0,
+    median_threshold_pct: null,
+    pool_type: null,
+    report_every_search: 0,
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-01T00:00:00.000Z",
+    ...overrides,
+  };
+  const cols = Object.keys(row);
+  db.sqlite
+    .prepare(`INSERT INTO watches (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+    .run(...(Object.values(row) as never[]));
+  return row.id as string;
+}
+
+export interface RecordedCall {
+  url: string;
+  engine: string | null;
+  params: Record<string, string>;
+}
+
+/**
+ * Routes fetch by URL so one test can serve the calendar engine, the
+ * google_flights engine and Resend, and assert on exactly which were called.
+ */
+export function stubNetwork(handlers: {
+  calendar?: () => unknown;
+  flights?: () => unknown;
+  onResend?: (body: unknown) => void;
+}) {
+  const calls: RecordedCall[] = [];
+  const emails: unknown[] = [];
+
+  const fetchImpl = async (input: unknown, init?: { body?: string }) => {
+    const url = String(input);
+
+    if (url.startsWith("https://api.resend.com/")) {
+      const body = init?.body ? JSON.parse(init.body) : null;
+      emails.push(body);
+      handlers.onResend?.(body);
+      return new Response(JSON.stringify({ id: "email-1" }), { status: 200 });
+    }
+
+    const parsed = new URL(url);
+    const engine = parsed.searchParams.get("engine");
+    calls.push({ url, engine, params: Object.fromEntries(parsed.searchParams) });
+
+    if (engine === "google_flights_calendar") {
+      return new Response(JSON.stringify(handlers.calendar?.() ?? { prices: [] }), { status: 200 });
+    }
+    if (engine === "google_flights") {
+      return new Response(JSON.stringify(handlers.flights?.() ?? { best_flights: [] }), { status: 200 });
+    }
+    throw new Error(`unexpected fetch in test: ${url}`);
+  };
+
+  return { fetchImpl, calls, emails };
+}

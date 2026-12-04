@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS call_budget (
+  day TEXT PRIMARY KEY,
+  calls_used INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS rotation_cursor (
+  job_type TEXT PRIMARY KEY,
+  position INTEGER NOT NULL DEFAULT 0
+);

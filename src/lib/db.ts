@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import type { FlightOffer } from "../types";
+import type { FlightOffer, PriceInsights } from "../types";
 
 export async function logPriceCheck(
   env: Env,
@@ -9,11 +9,12 @@ export async function logPriceCheck(
   dateOut: string,
   dateIn: string | undefined,
   offer: FlightOffer,
-  matchedTarget: boolean
+  matchedTarget: boolean,
+  priceInsights?: PriceInsights
 ): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO price_checks (job_type, origin, destination, date_out, date_in, source, flight_numbers, price, currency, matched_target, checked_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO price_checks (job_type, origin, destination, date_out, date_in, source, flight_numbers, price, currency, matched_target, checked_at, google_price_level, google_typical_low, google_typical_high, google_lowest_price)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       jobType,
@@ -26,7 +27,11 @@ export async function logPriceCheck(
       offer.price,
       offer.currency,
       matchedTarget ? 1 : 0,
-      new Date().toISOString()
+      new Date().toISOString(),
+      priceInsights?.priceLevel ?? null,
+      priceInsights?.typicalPriceRange?.[0] ?? null,
+      priceInsights?.typicalPriceRange?.[1] ?? null,
+      priceInsights?.lowestPrice ?? null
     )
     .run();
 }
@@ -46,6 +51,20 @@ export async function getRollingMedian(
   if (!results.length) return null;
   const mid = Math.floor(results.length / 2);
   return results.length % 2 ? results[mid].price : (results[mid - 1].price + results[mid].price) / 2;
+}
+
+export async function getPriorityProgressToday(env: Env): Promise<number> {
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await env.DB.prepare(`SELECT checked_count FROM priority_progress WHERE day = ?`)
+    .bind(day)
+    .first<{ checked_count: number }>();
+  return row?.checked_count ?? 0;
+}
+
+export async function incrementPriorityProgressToday(env: Env): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare(`INSERT OR IGNORE INTO priority_progress (day, checked_count) VALUES (?, 0)`).bind(day).run();
+  await env.DB.prepare(`UPDATE priority_progress SET checked_count = checked_count + 1 WHERE day = ?`).bind(day).run();
 }
 
 export async function alreadyAlerted(env: Env, dedupeKey: string): Promise<boolean> {
