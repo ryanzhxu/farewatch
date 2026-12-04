@@ -1,6 +1,13 @@
 import type { Env } from "../env";
 import type { FlightOffer, PriceInsights } from "../types";
-import { ALERTS, CALLS_PER_TICK } from "../config";
+import { ALERTS, CALLS_PER_TICK, CALENDAR_SCREENING_ENABLED } from "../config";
+import {
+  sweepStrategy,
+  screenCalendarPoints,
+  pickCalendarCandidate,
+  type CalendarPlan,
+} from "./calendarPlan";
+import { searchSerpApiCalendar } from "../providers/serpapiCalendar";
 import {
   buildSimplePool,
   buildWeekendPool,
@@ -11,7 +18,7 @@ import {
   type WatchCombo,
 } from "./watchPool";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
-import { reserveSerpApiCall, searchWithRetry } from "../lib/quota";
+import { reserveSerpApiCall, searchWithRetry, callWithAccountFallback } from "../lib/quota";
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
 import { logPriceCheck, recordAlert, getRollingMedian } from "../lib/db";
 import { consumeCursor } from "../lib/rotationCursor";
@@ -133,11 +140,77 @@ async function evaluateForWatch(
     returnDepartureTime: hasReturnLegData ? finalOffer.departureTime : undefined,
     returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
   });
-  await sendAlert(env, subject, html, watch.recipientEmail ?? ALERTS.toEmail, watch.bccEmail ?? undefined);
+  // A watch with no recipientEmail already goes `to` the owner -- bcc'ing
+  // them too would duplicate the email in their own inbox.
+  const to = watch.recipientEmail ?? ALERTS.toEmail;
+  const bcc = to === ALERTS.toEmail ? watch.bccEmail ?? undefined : [watch.bccEmail, ALERTS.toEmail].filter((e): e is string => Boolean(e));
+  await sendAlert(env, subject, html, to, bcc);
 }
 
 function poolFor(watch: Watch): WatchCombo[] {
   return watch.poolType === null ? buildSimplePool(watch) : buildWeekendPool(watch, new Date());
+}
+
+// One tick's worth of calendar screening: spend a single call on one
+// (route, trip length, <=180-day window) query, then spend a second call only
+// if something in the returned price series looks like a deal. A sweep that
+// finds nothing promising costs one call instead of one per date pair, which
+// is the whole point.
+//
+// Deliberately does not take part in the tick's `searched` sharing map. That
+// map keys outbound SerpApiSearchResults by comboKey so two watches can split
+// one paid search; a calendar response is a different shape covering many
+// combos at once, and forcing it in would let a watch be scored off a price
+// series it never requested. The stage-two call is a normal google_flights
+// search, so it still produces genuine offers for the alert email.
+async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan): Promise<void> {
+  const reservation = await reserveSerpApiCall(env);
+  if (!reservation) return;
+
+  const query = plan.queries[await consumeCursor(env, watch.id, plan.queries.length)];
+  const points = await callWithAccountFallback(
+    env,
+    reservation,
+    `watch:${watch.id}:calendar`,
+    (apiKey) => searchSerpApiCalendar(query, apiKey),
+    () => []
+  );
+
+  const screened = screenCalendarPoints(watch, query.destination, points);
+  const candidate = pickCalendarCandidate(watch, screened);
+  if (!candidate) {
+    if (watch.reportEverySearch) {
+      const cheapest = screened.length ? Math.min(...screened.map((s) => s.price)) : undefined;
+      await sendSearchReport(env, { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd }, {
+        isDeal: false,
+        price: cheapest,
+        note: `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
+      });
+    }
+    return;
+  }
+
+  // Stage two: price the one promising date pair for real, so the alert email
+  // and price_checks row carry genuine itinerary data rather than a screening
+  // estimate. Only this response is ever logged -- writing all 180 screened
+  // points would change what getRollingMedian means (lowest-in-window rather
+  // than cheapest-for-this-date-pair) and corrupt medianThresholdPct alerting.
+  const second = await reserveSerpApiCall(env);
+  if (!second) return;
+
+  const { offers, priceInsights } = await searchWithRetry(
+    env,
+    { origin: candidate.combo.origin, destination: candidate.combo.destination, dateOut: candidate.combo.dateOut, dateIn: candidate.combo.dateIn },
+    second,
+    `watch:${watch.id}:calendar-confirm`
+  );
+
+  if (offers.length) {
+    const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
+    await logPriceCheck(env, "watch", candidate.combo.origin, candidate.combo.destination, candidate.combo.dateOut, candidate.combo.dateIn, cheapest, true, priceInsights);
+  }
+
+  await evaluateForWatch(env, watch, candidate.combo, offers, priceInsights, true);
 }
 
 // Spends exactly one SerpApi call for `watchId`. `searched` carries the tick's
@@ -147,6 +220,14 @@ function poolFor(watch: Watch): WatchCombo[] {
 export async function runWatchOnce(env: Env, watchId: string, searched = new Map<string, TickSearch>()): Promise<void> {
   const watch = await getWatch(env, watchId);
   if (!watch) return;
+
+  // The only branch that can divert a watch off the path below. With
+  // CALENDAR_SCREENING_ENABLED false this always returns "direct", so
+  // everything after it is reached exactly as before.
+  const strategy = sweepStrategy(watch, CALENDAR_SCREENING_ENABLED);
+  if (strategy.kind === "calendar") {
+    return runCalendarSweepOnce(env, watch, strategy.plan);
+  }
 
   const pool = poolFor(watch);
   if (pool.length === 0) return;

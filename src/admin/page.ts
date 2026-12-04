@@ -1,27 +1,46 @@
+import { AIRPORT_CITY_NAMES } from "../lib/airports";
+
 export function renderAdminPage(): string {
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
-<title>FareWatcher Admin</title>
+<title>Farewatch Admin</title>
 <style>
   body { font-family: Arial, Helvetica, sans-serif; background: #f7f4ee; color: #1c1a17; margin: 0; padding: 24px; }
   h1 { font-family: Georgia, serif; font-weight: normal; font-size: 24px; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; background: white; }
   th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e3ddce; font-size: 13px; }
   th { color: #8a8172; text-transform: uppercase; letter-spacing: 0.5px; }
-  button { background: #1c1a17; color: #f7f4ee; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  td.nowrap { white-space: nowrap; }
+  td.destCell { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  tbody tr { transition: background-color 0.15s ease; }
+  tbody tr:hover { background-color: #faf7ef; }
+  button { background: #1c1a17; color: #f7f4ee; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 13px; transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease; }
+  button:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(28,26,23,0.2); }
+  button:active { transform: translateY(0); box-shadow: none; }
   button.secondary { background: none; color: #1c1a17; border: 1px solid #e3ddce; }
-  input, select { padding: 6px; border: 1px solid #e3ddce; border-radius: 3px; font-size: 13px; }
+  button.secondary:hover { background: #f1ece0; box-shadow: none; }
+  input, select { padding: 6px; border: 1px solid #e3ddce; border-radius: 3px; font-size: 13px; transition: border-color 0.12s ease, box-shadow 0.12s ease; }
+  input:focus, select:focus { outline: none; border-color: #1c1a17; box-shadow: 0 0 0 2px rgba(28,26,23,0.1); }
   label { display: block; margin-top: 10px; font-size: 13px; color: #8a8172; }
   #formOverlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.3); align-items: center; justify-content: center; }
-  #formBox { background: white; padding: 24px; border-radius: 6px; width: 480px; max-height: 90vh; overflow-y: auto; }
+  #formBox { background: white; padding: 24px; border-radius: 6px; width: 480px; max-height: 90vh; overflow-y: auto; animation: formIn 0.15s ease; }
+  @keyframes formIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   .cityRow { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-  .actions button { margin-right: 6px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px 6px; }
+  .actions button { min-width: 72px; text-align: center; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+  .badge-active { background: #e4f3e6; color: #1f7a33; }
+  .badge-active::before { background: #2fa84f; animation: pulse 1.6s infinite; }
+  .badge-paused { background: #f1ece0; color: #8a8172; }
+  .badge-paused::before { background: #b8ad98; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(47,168,79,0.45); } 50% { box-shadow: 0 0 0 4px rgba(47,168,79,0); } }
 </style>
 </head>
 <body>
-<h1>FareWatcher Admin</h1>
+<h1>Farewatch Admin</h1>
 <button onclick="openForm()">+ New Watch</button>
 
 <table id="watchTable">
@@ -91,17 +110,33 @@ export function renderAdminPage(): string {
 
 <script>
 let watches = [];
+const AIRPORT_CITY_NAMES = ${JSON.stringify(AIRPORT_CITY_NAMES)};
 
 async function loadWatches() {
   const res = await fetch("/admin/api/watches");
   const data = await res.json();
   watches = data.watches;
-  renderTable(data.watches);
+  const sorted = [...data.watches].sort((a, b) => Number(b.active) - Number(a.active));
+  renderTable(sorted);
   renderBudget(data.budgetSplit);
 }
 
 function destinationLabel(w) {
-  return w.destinationType === "country" ? w.country : w.cities.map(c => c.code).join(", ");
+  return w.destinationType === "country" ? w.country : w.cities.map(c => AIRPORT_CITY_NAMES[c.code] ?? c.code).join(", ");
+}
+
+function formatDate(iso) {
+  return new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function windowLabel(w) {
+  return \`\${formatDate(w.departStart)} \\u2013 \${formatDate(w.returnEnd)}\`;
+}
+
+function statusBadge(w) {
+  return w.active
+    ? '<span class="badge badge-active">Active</span>'
+    : '<span class="badge badge-paused">Paused</span>';
 }
 
 function renderTable(rows) {
@@ -109,11 +144,11 @@ function renderTable(rows) {
   tbody.innerHTML = rows.map(w => \`
     <tr>
       <td>\${w.name}</td>
-      <td>\${destinationLabel(w)}</td>
-      <td>\${w.departStart} - \${w.returnEnd}</td>
+      <td class="destCell" title="\${destinationLabel(w)}">\${destinationLabel(w)}</td>
+      <td class="nowrap">\${windowLabel(w)}</td>
       <td>$\${w.maxPriceCad}</td>
       <td>\${w.priorityWeight}</td>
-      <td>\${w.active ? "\\ud83d\\udfe2 Active" : "\\u23f8 Paused"}</td>
+      <td>\${statusBadge(w)}</td>
       <td class="actions">
         <button class="secondary" onclick="openForm('\${w.id}')">Edit</button>
         <button class="secondary" onclick="pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
@@ -254,6 +289,9 @@ async function deleteWatchRow(id) {
 }
 
 document.getElementById("watchForm").addEventListener("submit", submitForm);
+document.getElementById("formOverlay").addEventListener("click", (e) => {
+  if (e.target.id === "formOverlay") closeForm();
+});
 loadWatches();
 </script>
 </body>

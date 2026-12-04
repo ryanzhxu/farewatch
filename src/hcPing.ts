@@ -15,7 +15,7 @@ import type { Env } from "./env";
  * Never throws. A monitoring outage, a missing secret, or healthchecks.io
  * being down must not take the fare sweep with it.
  */
-const SLUG = "cheap-flights-tracker";
+const SLUG = "farewatch";
 const PING_TIMEOUT_MS = 10_000;
 const MAX_BODY = 10_000;
 

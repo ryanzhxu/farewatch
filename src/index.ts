@@ -30,11 +30,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // On the admin.ryanxu.dev custom domain, every path is implicitly under
+    // On the farewatcher.ryanxu.dev custom domain, every path is implicitly under
     // /admin (the domain IS the admin surface) -- normalize so "/" means the
     // page and "/api/watches" means "/admin/api/watches", reusing the same
     // path-matching logic as the workers.dev/admin route.
-    const isAdminHost = url.hostname === "admin.ryanxu.dev";
+    const isAdminHost = url.hostname === "farewatcher.ryanxu.dev";
     const adminPath =
       isAdminHost && !url.pathname.startsWith("/admin") ? `/admin${url.pathname === "/" ? "" : url.pathname}` : url.pathname;
 
@@ -82,6 +82,6 @@ export default {
       await sendAlert(env, subject, html);
       return new Response("ok");
     }
-    return new Response("cheap-flights-tracker worker is running");
+    return new Response("farewatch worker is running");
   },
 };

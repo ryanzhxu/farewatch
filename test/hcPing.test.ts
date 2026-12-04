@@ -17,7 +17,7 @@ describe("hcPing", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://hc-ping.com/testkey/cheap-flights-tracker/start");
+    expect(url).toBe("https://hc-ping.com/testkey/farewatch/start");
   });
 
   it("POSTs the body when one is given, so a failure carries its reason", async () => {
@@ -27,7 +27,7 @@ describe("hcPing", () => {
     await hcPing(env("testkey"), "1", "SerpAPI quota exceeded");
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://hc-ping.com/testkey/cheap-flights-tracker/1");
+    expect(url).toBe("https://hc-ping.com/testkey/farewatch/1");
     expect(init.method).toBe("POST");
     expect(init.body).toBe("SerpAPI quota exceeded");
   });

@@ -1,4 +1,4 @@
-# cheap-flights-tracker
+# farewatch
 
 Cloudflare Worker that watches flight prices via SerpApi's Google Flights data and emails you
 (or a friend) when something good shows up. Everything shares one daily SerpApi call budget:
@@ -79,7 +79,7 @@ threshold at all, no D1-backed pool) don't fit the generic Watch shape.
 
 `src/lib/email.ts` renders a shared HTML template (`renderAlertEmail`) — "clean editorial" style
 (cream background, Georgia serif headline, dotted route line). Sender is `ALERTS.fromEmail` in
-`src/config.ts`, currently `"FareWatcher" <deals@send.ryanxu.dev>` — `send.ryanxu.dev` is a
+`src/config.ts`, currently `"Farewatch" <farewatch@send.ryanxu.dev>` — `send.ryanxu.dev` is a
 dedicated sending subdomain verified in Resend (DKIM/SPF), deliberately not the root
 `ryanxu.dev` domain since that already has its own MX/mail routing. `sendAlert` takes an
 optional `to`/`bcc` so a watch can route to someone else's address while still bcc'ing you.
