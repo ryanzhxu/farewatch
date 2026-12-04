@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # The status-check context is this job's name ("check"), not the workflow's.
+  # That is the string to require if branch protection ever becomes available
+  # on this repo's plan.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          # 24 rather than the LTS default: test/fakeD1.ts builds its D1 facade
+          # on node:sqlite, which only exists from Node 22.5.
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run check
+
+      - name: Tests
+        # The live SerpApi harness (src/jobs/calendarLive.test.ts) is skipped
+        # unless LIVE_SERPAPI is set, so CI never spends paid API quota.
+        run: npm test
