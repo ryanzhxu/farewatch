@@ -225,7 +225,7 @@ export async function sendAlert(
   subject: string,
   html: string,
   to: string = ALERTS.toEmail,
-  bcc?: string
+  bcc?: string | string[]
 ): Promise<void> {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
