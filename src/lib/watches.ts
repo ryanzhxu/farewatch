@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import type { NormalizedWatch } from "../jobs/watchPool";
-import { resolveCountryCities } from "./countries";
+import { resolveCountryCities, canonicalCountryName } from "./countries";
 
 export interface WatchInput {
   name: string;
@@ -61,14 +61,14 @@ export type Watch = NormalizedWatch & {
 };
 
 function destinationsColumn(input: WatchInput): string {
-  if (input.destinationType === "country") return JSON.stringify(input.destinations[0]);
+  if (input.destinationType === "country") return JSON.stringify(canonicalCountryName(input.destinations[0]));
   const nearby = new Set(input.nearbyCodes ?? []);
   return JSON.stringify(input.destinations.map((code) => ({ code, nearby: nearby.has(code) })));
 }
 
 function normalizeRow(row: WatchRow): Watch {
   const isCountry = row.destination_type === "country";
-  const country = isCountry ? (JSON.parse(row.destinations) as string) : null;
+  const country = isCountry ? canonicalCountryName(JSON.parse(row.destinations) as string) : null;
   const cities = isCountry
     ? resolveCountryCities(country!).map((code) => ({ code, nearby: false }))
     : (JSON.parse(row.destinations) as { code: string; nearby: boolean }[]);
