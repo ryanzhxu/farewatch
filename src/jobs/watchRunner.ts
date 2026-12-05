@@ -125,6 +125,13 @@ async function evaluateForWatch(
   await recordAlert(env, dedupeKey, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, finalOffer.price, finalOffer.source);
 
   const hasReturnLegData = finalOffer !== cheapest;
+  // Only a watch that mails someone else gets an unsubscribe link. A watch with
+  // no recipientEmail goes to the owner, who manages it from the admin page --
+  // offering them a one-click link to silently pause their own watch is a trap.
+  const unsubscribeUrl =
+    watch.recipientEmail && watch.unsubscribeToken
+      ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
+      : undefined;
   const { subject, html } = renderAlertEmail({
     jobLabel: `${combo.origin} to ${combo.destination}`,
     origin: combo.origin,
@@ -139,6 +146,7 @@ async function evaluateForWatch(
     arrivalTime: cheapest.arrivalTime,
     returnDepartureTime: hasReturnLegData ? finalOffer.departureTime : undefined,
     returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
+    unsubscribeUrl,
   });
   // A watch with no recipientEmail already goes `to` the owner -- bcc'ing
   // them too would duplicate the email in their own inbox.

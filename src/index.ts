@@ -4,6 +4,8 @@ import { runHkgWatchTick } from "./jobs/hkgWatch";
 import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
 import { hcPing } from "./hcPing";
+import { findWatchByUnsubscribeToken, unsubscribeByToken } from "./lib/watches";
+import { renderUnsubscribeConfirm, renderUnsubscribeDone } from "./public/unsubscribePage";
 import { checkBasicAuth } from "./admin/auth";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
@@ -29,6 +31,29 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    // Unsubscribe is the one public surface, and it is matched BEFORE the
+    // admin-host normalisation below -- otherwise /u/<token> would be rewritten
+    // to /admin/u/<token> on the custom domain and demand a password that the
+    // recipient, who is not the owner, has no reason to possess.
+    //
+    // GET renders a confirmation page and changes nothing; only POST acts. Mail
+    // clients and security scanners prefetch links, so a GET that unsubscribed
+    // would quietly cut people off via their own inbox.
+    const unsubscribe = url.pathname.match(/^\/u\/([A-Za-z0-9_-]{8,64})$/);
+    if (unsubscribe) {
+      const token = unsubscribe[1];
+      if (request.method === "POST") {
+        const done = await unsubscribeByToken(env, token);
+        if (!done) return new Response("not found", { status: 404 });
+        return new Response(renderUnsubscribeDone(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      }
+      const watch = await findWatchByUnsubscribeToken(env, token);
+      if (!watch) return new Response("not found", { status: 404 });
+      return new Response(renderUnsubscribeConfirm(token, watch), {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
 
     // On the farewatcher.ryanxu.dev custom domain, every path is implicitly under
     // /admin (the domain IS the admin surface) -- normalize so "/" means the

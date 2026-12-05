@@ -35,6 +35,9 @@ export const ALERTS = {
   fromEmail: "Farewatch <farewatch@send.ryanxu.dev>",
   toEmail: "ryan.xu282@gmail.com",
   maxAlertPriceCad: 400,
+  // Base URL for links a recipient clicks (currently just /u/<token>).
+  // Moves with the Worker/custom-domain rename -- see wrangler.jsonc.
+  publicBaseUrl: "https://farewatcher.ryanxu.dev",
 };
 
 // Opt-in calendar screening (src/jobs/calendarPlan.ts). OFF means every watch
