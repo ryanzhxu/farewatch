@@ -45,7 +45,7 @@ export const ALERTS = {
 // "direct" unconditionally while this is false, so no watch can take the new
 // path by accident. Flip to true to enable; only simple-pool watches whose plan
 // costs strictly fewer calls than the direct sweep will actually use it.
-export const CALENDAR_SCREENING_ENABLED = false;
+export const CALENDAR_SCREENING_ENABLED = true;
 
 // 3 SerpApi free-tier accounts, 7/day each (250/month, with margin) = 21/day total.
 export const CALLS_PER_ACCOUNT_PER_DAY = 7;
