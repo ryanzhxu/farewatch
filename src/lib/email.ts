@@ -24,6 +24,11 @@ export interface AlertEmailFields {
   // Absolute link to /u/<token>. Omitted for jobs that mail the owner
   // (hkgWatch, cxWatch): there is no watch row and nothing to unsubscribe from.
   unsubscribeUrl?: string;
+  // True when the price came via the calendar-screening path
+  // (CALENDAR_SCREENING_ENABLED) rather than a per-date-pair search. Shown in
+  // the email so a fare can be traced to how it was found -- useful while the
+  // flag is new and the two paths run side by side.
+  screenedByCalendar?: boolean;
 }
 
 function escapeAttr(str: string): string {
@@ -81,6 +86,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     returnArrivalTime,
     rawOffer,
     unsubscribeUrl,
+    screenedByCalendar,
   } = fields;
 
   const subject = note
@@ -160,6 +166,12 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     ? `<br><a href="${escapeAttr(unsubscribeUrl)}" style="color:#a39c8c; text-decoration:underline;">Unsubscribe</a>`
     : "";
 
+  // Sits beside the eyebrow rather than in its own row: it is provenance, not
+  // news, and should not compete with the route or the price.
+  const screenedLabel = screenedByCalendar
+    ? ` <span style="color:#b0a893;">&middot;</span> <span style="color:#8a8172; border:1px solid #e3ddce; border-radius:3px; padding:2px 6px; letter-spacing:1px;">Calendar screened</span>`
+    : "";
+
   const html = `<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"></head>
@@ -170,7 +182,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
       <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:580px; max-width:580px;">
         <tr>
           <td style="padding:0 8px 10px 8px; font-family:Arial, Helvetica, sans-serif; color:#8a8172; font-size:11px; letter-spacing:2px; text-transform:uppercase;">
-            ${isDeal ? "Flight Deal" : "Search Report"}
+            ${isDeal ? "Flight Deal" : "Search Report"}${screenedLabel}
           </td>
         </tr>
         <tr>
