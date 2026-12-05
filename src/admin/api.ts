@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { CALLS_PER_TICK } from "../config";
-import { buildSimplePool, buildWeekendPool } from "../jobs/watchPool";
+import { buildSimplePool, buildWeekendPool, simplePoolSize } from "../jobs/watchPool";
 import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { sweepCallCost } from "../jobs/calendarPlan";
@@ -68,7 +68,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     const watches = await listAllWatches(env);
     const active = watches.filter((w) => w.active);
     const poolSizeOf = (w: typeof active[number]) =>
-      w.poolType === null ? buildSimplePool(w).length : buildWeekendPool(w, new Date()).length;
+      w.poolType === null ? simplePoolSize(w) : buildWeekendPool(w, new Date()).length;
     const costOf = (w: typeof active[number]) => sweepCallCost(w, CALENDAR_SCREENING_ENABLED, (x) => poolSizeOf(x as typeof w));
     const weighted: WeightedWatch[] = active.map((w) => ({ id: w.id, weight: w.priorityWeight, poolSize: costOf(w) }));
     const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
