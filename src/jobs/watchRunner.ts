@@ -16,7 +16,9 @@ import {
   appliesGoogleLowSignal,
   comboKey,
   shareableCombos,
+  simplePoolSize,
   type WatchCombo,
+  type NormalizedWatch,
 } from "./watchPool";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { reserveSerpApiCall, searchWithRetry, callWithAccountFallback } from "../lib/quota";
@@ -160,6 +162,13 @@ async function evaluateForWatch(
   await sendAlert(env, subject, html, to, bcc);
 }
 
+// Counting without allocating. Weekend pools are small and irregular enough
+// that building them is still the honest way to size them; simple pools are
+// the ones that explode.
+function cheapPoolSize(watch: NormalizedWatch): number {
+  return watch.poolType === null ? simplePoolSize(watch) : buildWeekendPool(watch, new Date()).length;
+}
+
 function poolFor(watch: Watch): WatchCombo[] {
   return watch.poolType === null ? buildSimplePool(watch) : buildWeekendPool(watch, new Date());
 }
@@ -293,7 +302,7 @@ export async function runWatchesTick(env: Env): Promise<void> {
   const weighted: WeightedWatch[] = watches.map((w) => ({
     id: w.id,
     weight: w.priorityWeight,
-    poolSize: sweepCallCost(w, CALENDAR_SCREENING_ENABLED, (x) => poolFor(x as Watch).length),
+    poolSize: sweepCallCost(w, CALENDAR_SCREENING_ENABLED, cheapPoolSize),
   }));
   const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
 

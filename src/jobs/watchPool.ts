@@ -38,6 +38,20 @@ function datesInRange(start: string, end: string): string[] {
   return dates;
 }
 
+// How many combos buildSimplePool WOULD produce, computed rather than built.
+// The budget allocator needs this number every tick for every active watch,
+// and materialising the array just to read .length is pure waste: a watch with
+// 3 cities and 30-day windows allocates 2,700 objects, 7 times a day, to
+// learn a figure that is one multiplication. Kept beside buildSimplePool so
+// the two stay in step -- the test asserts they agree.
+export function simplePoolSize(watch: NormalizedWatch): number {
+  const span = (start: string, end: string) => {
+    const days = Math.floor((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1;
+    return Number.isFinite(days) && days > 0 ? days : 0;
+  };
+  return watch.cities.length * span(watch.departStart, watch.departEnd) * span(watch.returnStart, watch.returnEnd);
+}
+
 export function buildSimplePool(watch: NormalizedWatch): WatchCombo[] {
   const pool: WatchCombo[] = [];
   for (const city of watch.cities) {
