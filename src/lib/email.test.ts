@@ -141,3 +141,29 @@ describe("unsubscribe link", () => {
     expect(html).not.toContain('"><script>');
   });
 });
+
+describe("calendar-screened provenance label", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-19", dateIn: "2027-01-04", price: 506, isDeal: true,
+  };
+
+  it("labels a deal email that came through calendar screening", () => {
+    const { html } = renderAlertEmail({ ...base, screenedByCalendar: true });
+    expect(html).toContain("Calendar screened");
+  });
+
+  it("labels a non-deal report the same way", () => {
+    const { html } = renderAlertEmail({
+      ...base, isDeal: false, note: "Nothing near the cap.", screenedByCalendar: true,
+    });
+    expect(html).toContain("Calendar screened");
+  });
+
+  it("shows no label when the email came from the per-date-pair path", () => {
+    // The default. Every email sent before this feature, and every email from
+    // a watch the planner declines, must look exactly as it did.
+    expect(renderAlertEmail(base).html).not.toContain("Calendar screened");
+    expect(renderAlertEmail({ ...base, screenedByCalendar: false }).html).not.toContain("Calendar screened");
+  });
+});
