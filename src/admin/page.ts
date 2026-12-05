@@ -1,108 +1,182 @@
-import { AIRPORT_CITY_NAMES } from "../lib/airports";
-
 export function renderAdminPage(): string {
   return `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Farewatch Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  body { font-family: Arial, Helvetica, sans-serif; background: #f7f4ee; color: #1c1a17; margin: 0; padding: 24px; }
-  h1 { font-family: Georgia, serif; font-weight: normal; font-size: 24px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; background: white; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e3ddce; font-size: 13px; }
-  th { color: #8a8172; text-transform: uppercase; letter-spacing: 0.5px; }
-  td.nowrap { white-space: nowrap; }
-  td.destCell { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  tbody tr { transition: background-color 0.15s ease; }
-  tbody tr:hover { background-color: #faf7ef; }
-  button { background: #1c1a17; color: #f7f4ee; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 13px; transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease; }
-  button:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(28,26,23,0.2); }
-  button:active { transform: translateY(0); box-shadow: none; }
-  button.secondary { background: none; color: #1c1a17; border: 1px solid #e3ddce; }
-  button.secondary:hover { background: #f1ece0; box-shadow: none; }
-  input, select { padding: 6px; border: 1px solid #e3ddce; border-radius: 3px; font-size: 13px; transition: border-color 0.12s ease, box-shadow 0.12s ease; }
-  input:focus, select:focus { outline: none; border-color: #1c1a17; box-shadow: 0 0 0 2px rgba(28,26,23,0.1); }
-  label { display: block; margin-top: 10px; font-size: 13px; color: #8a8172; }
-  #formOverlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.3); align-items: center; justify-content: center; }
-  #formBox { background: white; padding: 24px; border-radius: 6px; width: 480px; max-height: 90vh; overflow-y: auto; animation: formIn 0.15s ease; }
-  @keyframes formIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-  .cityRow { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px 6px; }
-  .actions button { min-width: 72px; text-align: center; }
-  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; }
-  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
-  .badge-active { background: #e4f3e6; color: #1f7a33; }
-  .badge-active::before { background: #2fa84f; animation: pulse 1.6s infinite; }
-  .badge-paused { background: #f1ece0; color: #8a8172; }
-  .badge-paused::before { background: #b8ad98; }
-  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(47,168,79,0.45); } 50% { box-shadow: 0 0 0 4px rgba(47,168,79,0); } }
+  /* Soft consumer theme, approved 2026-12-05. Unlike the alert email, a web
+     page can load DM Sans properly, so this is the reference rendering. */
+  :root {
+    --bg: #EEF3F0; --surface: #FFFFFF; --ink: #10233F; --muted: #6B7C93;
+    --rule: #DDE6E0; --accent: #0FBF8F; --accent-ink: #FFFFFF;
+    --tint: #DFF3EC; --tint-ink: #0A7D5C;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 30px 18px 48px; background: var(--bg); color: var(--ink);
+    font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+
+  header { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
+  .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); flex: none; }
+  .brand { font-weight: 700; font-size: 14px; }
+  .sub { color: var(--muted); font-size: 11px; }
+  .spacer { flex: 1; }
+
+  .budget { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+
+  button {
+    font-family: inherit; font-size: 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--rule); background: transparent; color: var(--ink);
+    padding: 6px 11px; transition: background .12s ease, border-color .12s ease;
+  }
+  button:hover { background: var(--tint); border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 8px 14px; }
+  button.primary:hover { filter: brightness(.95); }
+  button.danger:hover { background: #FDECEC; border-color: #E8112D; color: #B00C22; }
+
+  /* Compact card: route and cap share the top line, so the cap costs no
+     dedicated column -- four lines per card, nothing decorative. */
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  @media (max-width: 860px) { .cards { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; padding: 14px 16px; }
+  .card .top { display: flex; align-items: center; gap: 8px; }
+  .route { font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
+  .arrow { color: var(--muted); font-size: 13px; }
+  .cap { font-size: 17px; font-weight: 700; letter-spacing: -.2px; }
+  .line { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .bottom { display: flex; align-items: center; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; font-size: 10px; font-weight: 700; padding: 3px 9px; }
+  .chip.on { background: var(--accent); color: var(--accent-ink); }
+  .chip.off { background: transparent; border: 1px solid var(--rule); color: var(--muted); font-weight: 400; }
+
+  details.budget-detail { margin-top: 26px; }
+  details.budget-detail summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; background: var(--surface); border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); font-size: 12px; }
+  th { color: var(--muted); font-weight: 700; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
+  tr:last-child td { border-bottom: 0; }
+
+  /* Form: a centred dialog on desktop, a bottom sheet on a phone. */
+  #overlay { display: none; position: fixed; inset: 0; background: rgba(16,35,63,.35); align-items: center; justify-content: center; padding: 18px; z-index: 20; }
+  #sheet { background: var(--surface); border-radius: 18px; padding: 22px; width: 520px; max-width: 100%; max-height: 90vh; overflow-y: auto; }
+  @media (max-width: 560px) {
+    #overlay { align-items: flex-end; padding: 0; }
+    #sheet { border-radius: 18px 18px 0 0; max-height: 92vh; width: 100%; }
+  }
+  #sheet h3 { margin: 0 0 16px; font-size: 19px; letter-spacing: -.3px; }
+  label { display: block; margin-top: 12px; font-size: 12px; font-weight: 700; }
+  label.inline { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin-top: 8px; color: var(--muted); }
+  input[type=text], input[type=date], input[type=number], input[type=email], select {
+    font-family: inherit; font-size: 14px; width: 100%; margin-top: 5px;
+    padding: 10px 12px; border: 1px solid var(--rule); border-radius: 12px;
+    background: var(--surface); color: var(--ink);
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; min-width: 0; }
+
+  /* Airport picker. Native datalist cannot show "Vancouver · YVR" while
+     submitting "YVR", so this is a small custom listbox. */
+  .ac { position: relative; }
+  .ac-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; margin-top: 4px; max-height: 240px; overflow-y: auto; display: none; box-shadow: 0 8px 24px rgba(16,35,63,.10); }
+  .ac-list.open { display: block; }
+  .ac-item { padding: 9px 12px; cursor: pointer; font-size: 13px; }
+  .ac-item:hover, .ac-item.active { background: var(--tint); }
+  .ac-item .code { font-weight: 700; margin-right: 7px; }
+  .ac-item .where { color: var(--muted); font-size: 12px; }
+  .ac-empty { padding: 10px 12px; color: var(--muted); font-size: 12px; }
+
+  .cityRow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .cityRow .ac { flex: 1; }
+  .hint { color: var(--muted); font-size: 11px; margin-top: 5px; }
+  .actions-row { display: flex; gap: 10px; margin-top: 20px; }
+  .actions-row button { flex: 1; padding: 11px; font-size: 13px; }
 </style>
 </head>
 <body>
-<h1>Farewatch Admin</h1>
-<button onclick="openForm()">+ New Watch</button>
+<div class="wrap">
+  <header>
+    <div class="dot"></div>
+    <div class="brand">farewatch</div>
+    <div class="sub">admin</div>
+    <div class="spacer"></div>
+    <button class="primary" onclick="openForm()">+ New watch</button>
+  </header>
+  <div class="budget" id="budgetLine">&nbsp;</div>
 
-<table id="watchTable">
-  <thead>
-    <tr><th>Name</th><th>Destination</th><th>Window</th><th>Cap</th><th>Weight</th><th>Status</th><th>Actions</th></tr>
-  </thead>
-  <tbody id="watchRows"></tbody>
-</table>
+  <div class="cards" id="cards"></div>
 
-<h3>Budget split (active watches)</h3>
-<table id="budgetTable">
-  <thead><tr><th>Watch</th><th>Weight</th><th>Calls/day</th><th>Est. days to first sweep</th></tr></thead>
-  <tbody id="budgetRows"></tbody>
-</table>
+  <details class="budget-detail">
+    <summary>Budget split across active watches</summary>
+    <table id="budgetTable">
+      <thead><tr><th>Watch</th><th>Weight</th><th>Calls/day</th><th>Est. days to first sweep</th></tr></thead>
+      <tbody id="budgetRows"></tbody>
+    </table>
+  </details>
+</div>
 
-<div id="formOverlay">
-  <div id="formBox">
-    <h3 id="formTitle">New Watch</h3>
+<div id="overlay">
+  <div id="sheet">
+    <h3 id="formTitle">New watch</h3>
     <form id="watchForm">
       <input type="hidden" id="watchId">
-      <label>Name</label>
-      <input type="text" id="name" required style="width:100%">
-      <label>Origin</label>
-      <input type="text" id="origin" required style="width:100px" value="YVR">
-      <label>Destination</label>
+      <label>Name<input type="text" id="name" required></label>
+
+      <label>Flying from</label>
+      <div class="ac"><input type="text" id="origin" autocomplete="off" placeholder="Search a city or airport" required></div>
+
+      <label>Flying to</label>
       <div>
-        <label style="display:inline;"><input type="radio" name="destType" value="cities" checked onchange="toggleDestType()"> Cities</label>
-        <label style="display:inline; margin-left:12px;"><input type="radio" name="destType" value="country" onchange="toggleDestType()"> Country</label>
+        <label class="inline"><input type="radio" name="destType" value="cities" checked onchange="toggleDestType()"> Specific cities</label>
+        <label class="inline" style="margin-left:14px;"><input type="radio" name="destType" value="country" onchange="toggleDestType()"> A whole country</label>
       </div>
       <div id="citiesSection">
         <div id="cityRows"></div>
-        <button type="button" class="secondary" onclick="addCityRow()">+ add city</button>
+        <button type="button" onclick="addCityRow()" style="margin-top:9px;">+ add city</button>
       </div>
       <div id="countrySection" style="display:none;">
-        <input type="text" id="country" placeholder="e.g. Japan" style="width:100%">
+        <input type="text" id="country" placeholder="e.g. Japan">
       </div>
-      <label>Depart window</label>
-      <input type="date" id="departStart" required> to <input type="date" id="departEnd" required>
-      <label>Return window</label>
-      <input type="date" id="returnStart" required> to <input type="date" id="returnEnd" required>
-      <label>Price cap (CAD)</label>
-      <input type="number" id="maxPriceCad" required style="width:100px">
-      <label>Alert recipient email (blank = you)</label>
-      <input type="email" id="recipientEmail" style="width:100%">
-      <label>Priority weight</label>
-      <input type="number" id="priorityWeight" value="1" min="1" style="width:60px">
-      <label><input type="checkbox" id="reportEverySearch"> Report every search to my inbox, even non-deals (never sent to the recipient above)</label>
-      <details style="margin-top:12px;">
-        <summary style="cursor:pointer; color:#8a8172; text-transform:uppercase; font-size:11px;">Advanced (weekend-trip rules)</summary>
-        <label><input type="checkbox" id="requireSaturdayArrival"> Must land Saturday (no Friday hotel)</label>
-        <label>Also alert if X% below rolling median (blank = off)</label>
-        <input type="number" id="medianThresholdPct" step="0.01" min="0" max="1" style="width:100px">
-        <label>Pool type</label>
-        <select id="poolType">
-          <option value="">(none -- simple watch)</option>
+
+      <div class="row">
+        <div><label>Depart from<input type="date" id="departStart" required></label></div>
+        <div><label>Depart up to<input type="date" id="departEnd" required></label></div>
+      </div>
+      <div class="row">
+        <div><label>Return from<input type="date" id="returnStart" required></label></div>
+        <div><label>Return up to<input type="date" id="returnEnd" required></label></div>
+      </div>
+
+      <div class="row">
+        <div><label>Tell me under (CAD)<input type="number" id="maxPriceCad" required></label></div>
+        <div><label>Priority weight<input type="number" id="priorityWeight" value="1" min="1"></label></div>
+      </div>
+
+      <label>Alert recipient email<input type="email" id="recipientEmail" placeholder="blank = you"></label>
+      <label class="inline"><input type="checkbox" id="reportEverySearch"> Report every search to my inbox, even non-deals</label>
+
+      <details style="margin-top:14px;">
+        <summary style="cursor:pointer; color:var(--muted); font-size:11px; letter-spacing:1px; text-transform:uppercase;">Advanced (weekend-trip rules)</summary>
+        <label class="inline"><input type="checkbox" id="requireSaturdayArrival"> Must land Saturday (no Friday hotel)</label>
+        <label>Also alert if X% below rolling median<input type="number" id="medianThresholdPct" step="0.01" min="0" max="1" placeholder="blank = off"></label>
+        <label>Pool type<select id="poolType">
+          <option value="">(none — simple watch)</option>
           <option value="priority">priority (checked every tick)</option>
           <option value="regular">regular (cursor-rotated)</option>
-        </select>
+        </select></label>
       </details>
-      <div style="margin-top:16px;">
-        <button type="submit">Save Watch</button>
-        <button type="button" class="secondary" onclick="closeForm()">Cancel</button>
+
+      <div class="actions-row">
+        <button type="button" onclick="closeForm()">Cancel</button>
+        <button type="submit" class="primary">Save watch</button>
       </div>
     </form>
   </div>
@@ -110,72 +184,138 @@ export function renderAdminPage(): string {
 
 <script>
 let watches = [];
-const AIRPORT_CITY_NAMES = ${JSON.stringify(AIRPORT_CITY_NAMES)};
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+/* ---------------------------------------------------- airport autocomplete */
+function attachPicker(input) {
+  const box = input.closest(".ac");
+  const list = document.createElement("div");
+  list.className = "ac-list";
+  box.appendChild(list);
+  let items = [], active = -1, timer;
+
+  const close = () => { list.classList.remove("open"); active = -1; };
+  const choose = (a) => {
+    input.value = a.city ? a.city + " · " + a.iata : a.iata;
+    input.dataset.code = a.iata;
+    close();
+  };
+  const paint = () => {
+    list.innerHTML = items.length
+      ? items.map((a, i) =>
+          '<div class="ac-item' + (i === active ? " active" : "") + '" data-i="' + i + '">' +
+          '<span class="code">' + esc(a.iata) + '</span>' + esc(a.city || a.name) +
+          '<div class="where">' + esc(a.name) + '</div></div>').join("")
+      : '<div class="ac-empty">No airport matches that.</div>';
+    list.classList.add("open");
+  };
+
+  input.addEventListener("input", () => {
+    delete input.dataset.code;           // typing invalidates any prior pick
+    const q = input.value.trim();
+    clearTimeout(timer);
+    if (q.length < 2) return close();
+    // Debounced so a fast typist does not fire a request per keystroke. The
+    // endpoint reads a bundled dataset, so this costs no API quota either way.
+    timer = setTimeout(async () => {
+      const res = await fetch("/admin/api/airports?q=" + encodeURIComponent(q));
+      items = (await res.json()).airports || [];
+      active = -1;
+      paint();
+    }, 140);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (!list.classList.contains("open")) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+      paint();
+    } else if (e.key === "Enter" && active >= 0) {
+      e.preventDefault(); choose(items[active]);
+    } else if (e.key === "Escape") close();
+  });
+  list.addEventListener("mousedown", (e) => {
+    const el = e.target.closest(".ac-item");
+    if (el) { e.preventDefault(); choose(items[Number(el.dataset.i)]); }
+  });
+  input.addEventListener("blur", () => setTimeout(close, 120));
+}
+
+// A picked airport carries its code in dataset. A bare 3-letter code typed by
+// hand is still honoured, so the admin's old muscle memory keeps working.
+function codeOf(input) {
+  if (input.dataset.code) return input.dataset.code;
+  const raw = input.value.trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(raw) ? raw : "";
+}
+function setAirport(input, code) {
+  input.value = code || "";
+  if (code) input.dataset.code = code; else delete input.dataset.code;
+}
+
+/* ------------------------------------------------------------------ render */
 async function loadWatches() {
   const res = await fetch("/admin/api/watches");
   const data = await res.json();
   watches = data.watches;
   const sorted = [...data.watches].sort((a, b) => Number(b.active) - Number(a.active));
-  renderTable(sorted);
+  renderCards(sorted);
   renderBudget(data.budgetSplit);
+  const active = data.watches.filter((w) => w.active).length;
+  document.getElementById("budgetLine").textContent =
+    data.watches.length + " watches · " + active + " active · 21 searches/day shared";
 }
 
-function destinationLabel(w) {
-  return w.destinationType === "country" ? w.country : w.cities.map(c => AIRPORT_CITY_NAMES[c.code] ?? c.code).join(", ");
+function destLabel(w) {
+  if (w.destinationType === "country") return w.country;
+  const codes = w.cities.map((c) => c.code);
+  return codes.length <= 3 ? codes.join(", ") : codes.slice(0, 3).join(", ") + " +" + (codes.length - 3);
 }
-
-function formatDate(iso) {
-  return new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+function destShort(w) {
+  if (w.destinationType === "country") return w.country;
+  return w.cities.length === 1 ? w.cities[0].code : w.cities.length + " cities";
 }
+const fmt = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-function windowLabel(w) {
-  return \`\${formatDate(w.departStart)} \\u2013 \${formatDate(w.returnEnd)}\`;
-}
-
-function statusBadge(w) {
-  return w.active
-    ? '<span class="badge badge-active">Active</span>'
-    : '<span class="badge badge-paused">Paused</span>';
-}
-
-function renderTable(rows) {
-  const tbody = document.getElementById("watchRows");
-  tbody.innerHTML = rows.map(w => \`
-    <tr>
-      <td>\${w.name}</td>
-      <td class="destCell" title="\${destinationLabel(w)}">\${destinationLabel(w)}</td>
-      <td class="nowrap">\${windowLabel(w)}</td>
-      <td>$\${w.maxPriceCad}</td>
-      <td>\${w.priorityWeight}</td>
-      <td>\${statusBadge(w)}</td>
-      <td class="actions">
-        <button class="secondary" onclick="openForm('\${w.id}')">Edit</button>
-        <button class="secondary" onclick="pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
-        <button class="secondary" onclick="runNow('\${w.id}')">Run now</button>
-        <button class="secondary" onclick="deleteWatchRow('\${w.id}')">Delete</button>
-      </td>
-    </tr>\`).join("");
+function renderCards(rows) {
+  document.getElementById("cards").innerHTML = rows.map((w) => \`
+    <div class="card">
+      <div class="top">
+        <span class="route">\${esc(w.origin)}</span>
+        <span class="arrow">→</span>
+        <span class="route">\${esc(destShort(w))}</span>
+        <span class="spacer"></span>
+        <span class="cap">$\${w.maxPriceCad}</span>
+      </div>
+      <div class="line">\${esc(destLabel(w))}\${w.recipientEmail ? " · for " + esc(w.recipientEmail) : " · for me"}</div>
+      <div class="line">\${fmt(w.departStart)}–\${fmt(w.departEnd)} → \${fmt(w.returnStart)}–\${fmt(w.returnEnd)}</div>
+      <div class="bottom">
+        <span class="chip \${w.active ? "on" : "off"}">\${w.active ? "Active" : "Paused"}</span>
+        <span class="spacer"></span>
+        <button onclick="openForm('\${w.id}')">Edit</button>
+        <button onclick="pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
+        <button onclick="runNow('\${w.id}')">Run now</button>
+        <button class="danger" onclick="deleteWatchRow('\${w.id}')">Delete</button>
+      </div>
+    </div>\`).join("");
 }
 
 function renderBudget(rows) {
-  const tbody = document.getElementById("budgetRows");
-  tbody.innerHTML = rows.map(r => \`
-    <tr>
-      <td>\${r.name}</td>
-      <td>\${r.weight}</td>
-      <td>\${r.callsPerDay}</td>
-      <td>\${r.estimatedDaysToFirstSweep ?? "--"}</td>
-    </tr>\`).join("");
+  document.getElementById("budgetRows").innerHTML = rows.map((r) => \`
+    <tr><td>\${esc(r.name)}</td><td>\${r.weight}</td><td>\${r.callsPerDay}</td><td>\${r.estimatedDaysToFirstSweep ?? "—"}</td></tr>\`).join("");
 }
 
+/* -------------------------------------------------------------------- form */
 function addCityRow(code, nearby) {
   const div = document.createElement("div");
   div.className = "cityRow";
-  div.innerHTML = \`<input type="text" class="cityCode" placeholder="code" value="\${code ?? ""}" style="width:80px">
-    <label style="display:inline; margin:0;"><input type="checkbox" class="cityNearby" \${nearby ? "checked" : ""}> nearby</label>
-    <button type="button" class="secondary" onclick="this.parentElement.remove()">remove</button>\`;
+  div.innerHTML = '<div class="ac"><input type="text" class="cityCode" autocomplete="off" placeholder="Search a city or airport"></div>' +
+    '<label class="inline" style="margin:0;"><input type="checkbox" class="cityNearby"' + (nearby ? " checked" : "") + '> nearby</label>' +
+    '<button type="button" onclick="this.parentElement.remove()">remove</button>';
   document.getElementById("cityRows").appendChild(div);
+  const input = div.querySelector(".cityCode");
+  attachPicker(input);
+  if (code) setAirport(input, code);
 }
 
 function toggleDestType() {
@@ -188,19 +328,18 @@ function openForm(id) {
   document.getElementById("watchForm").reset();
   document.getElementById("cityRows").innerHTML = "";
   document.getElementById("watchId").value = "";
-  document.getElementById("formTitle").textContent = id ? "Edit Watch" : "New Watch";
+  document.getElementById("formTitle").textContent = id ? "Edit watch" : "New watch";
+  const originInput = document.getElementById("origin");
+  setAirport(originInput, "");
 
-  const watch = id ? watches.find(w => w.id === id) : null;
+  const watch = id ? watches.find((w) => w.id === id) : null;
   if (watch) {
     document.getElementById("watchId").value = watch.id;
     document.getElementById("name").value = watch.name;
-    document.getElementById("origin").value = watch.origin;
-    document.querySelector(\`input[name="destType"][value="\${watch.destinationType}"]\`).checked = true;
-    if (watch.destinationType === "country") {
-      document.getElementById("country").value = watch.country ?? "";
-    } else {
-      watch.cities.forEach(c => addCityRow(c.code, c.nearby));
-    }
+    setAirport(originInput, watch.origin);
+    document.querySelector('input[name="destType"][value="' + watch.destinationType + '"]').checked = true;
+    if (watch.destinationType === "country") document.getElementById("country").value = watch.country ?? "";
+    else watch.cities.forEach((c) => addCityRow(c.code, c.nearby));
     document.getElementById("departStart").value = watch.departStart;
     document.getElementById("departEnd").value = watch.departEnd;
     document.getElementById("returnStart").value = watch.returnStart;
@@ -216,12 +355,10 @@ function openForm(id) {
     addCityRow();
   }
   toggleDestType();
-  document.getElementById("formOverlay").style.display = "flex";
+  document.getElementById("overlay").style.display = "flex";
 }
 
-function closeForm() {
-  document.getElementById("formOverlay").style.display = "none";
-}
+function closeForm() { document.getElementById("overlay").style.display = "none"; }
 
 async function submitForm(e) {
   e.preventDefault();
@@ -232,14 +369,19 @@ async function submitForm(e) {
     nearbyCodes = [];
   } else {
     const rows = [...document.querySelectorAll("#cityRows .cityRow")];
-    destinations = rows.map(r => r.querySelector(".cityCode").value).filter(Boolean);
-    nearbyCodes = rows.filter(r => r.querySelector(".cityNearby").checked).map(r => r.querySelector(".cityCode").value);
+    const resolved = rows.map((r) => ({ code: codeOf(r.querySelector(".cityCode")), nearby: r.querySelector(".cityNearby").checked }));
+    if (resolved.some((r) => !r.code)) return alert("Pick each destination from the list, or type a 3-letter code.");
+    destinations = resolved.map((r) => r.code);
+    nearbyCodes = resolved.filter((r) => r.nearby).map((r) => r.code);
   }
+
+  const origin = codeOf(document.getElementById("origin"));
+  if (!origin) return alert("Pick an origin from the list, or type a 3-letter code.");
 
   const medianVal = document.getElementById("medianThresholdPct").value;
   const body = {
     name: document.getElementById("name").value,
-    origin: document.getElementById("origin").value,
+    origin,
     destinationType: destType,
     destinations,
     nearbyCodes,
@@ -257,41 +399,34 @@ async function submitForm(e) {
   };
 
   const id = document.getElementById("watchId").value;
-  const res = await fetch(id ? \`/admin/api/watches/\${id}\` : "/admin/api/watches", {
+  const res = await fetch(id ? "/admin/api/watches/" + id : "/admin/api/watches", {
     method: id ? "PUT" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    const err = await res.json();
-    alert("Error: " + err.error);
-    return;
-  }
+  if (!res.ok) { alert("Error: " + (await res.json()).error); return; }
   closeForm();
   loadWatches();
 }
 
 async function pauseResume(id, makeActive) {
-  await fetch(\`/admin/api/watches/\${id}/\${makeActive ? "resume" : "pause"}\`, { method: "POST" });
+  await fetch("/admin/api/watches/" + id + "/" + (makeActive ? "resume" : "pause"), { method: "POST" });
   loadWatches();
 }
-
 async function runNow(id) {
-  await fetch(\`/admin/api/watches/\${id}/run-now\`, { method: "POST" });
+  await fetch("/admin/api/watches/" + id + "/run-now", { method: "POST" });
   alert("Ran one check for this watch.");
   loadWatches();
 }
-
 async function deleteWatchRow(id) {
   if (!confirm("Delete this watch?")) return;
-  await fetch(\`/admin/api/watches/\${id}\`, { method: "DELETE" });
+  await fetch("/admin/api/watches/" + id, { method: "DELETE" });
   loadWatches();
 }
 
+attachPicker(document.getElementById("origin"));
 document.getElementById("watchForm").addEventListener("submit", submitForm);
-document.getElementById("formOverlay").addEventListener("click", (e) => {
-  if (e.target.id === "formOverlay") closeForm();
-});
+document.getElementById("overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeForm(); });
 loadWatches();
 </script>
 </body>

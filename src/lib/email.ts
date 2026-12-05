@@ -162,7 +162,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
               <td style="background-color:${C.accent}; border-radius:999px;">
                 <a href="https://www.google.com/travel/flights?q=Flights%20from%20${origin}%20to%20${destination}%20on%20${dateOut}%20through%20${dateIn}"
                    style="display:inline-block; padding:14px 28px; font-family:${FONT}; font-size:14px; font-weight:bold; color:${C.onAccent}; text-decoration:none;">
-                  View these dates on Google Flights
+                  Check this fare
                 </a>
               </td>
             </tr>
