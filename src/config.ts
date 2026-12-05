@@ -50,6 +50,8 @@ export const CALENDAR_SCREENING_ENABLED = true;
 // 3 SerpApi free-tier accounts, 7/day each (250/month, with margin) = 21/day total.
 export const CALLS_PER_ACCOUNT_PER_DAY = 7;
 export const SERPAPI_ACCOUNT_COUNT = 3;
+// Scheduled cron fires per day -- see triggers.crons in wrangler.jsonc.
+export const TICKS_PER_DAY = 7;
 // 21 calls/day spread across the existing 7 cron fires/day, split across
 // active `watches` rows by weight -- see src/jobs/watchRunner.ts.
-export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / 7;
+export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / TICKS_PER_DAY;
