@@ -6,6 +6,7 @@ import { runWatchesTick } from "./jobs/watchRunner";
 import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, unsubscribeByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone } from "./public/unsubscribePage";
+import { renderSubscribePage } from "./public/subscribePage";
 import { checkBasicAuth } from "./admin/auth";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
@@ -66,6 +67,13 @@ export default {
     if (isAdminHost || adminPath.startsWith("/admin")) {
       if (!checkBasicAuth(request.headers.get("Authorization"), env.ADMIN_PASSWORD)) {
         return new Response("unauthorized", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="admin"' } });
+      }
+      // Admin-gated preview of the public subscribe page. Deliberately NOT a
+      // public route: the page collects a stranger's name, email and travel
+      // dates, and the standing decision is that it stays unlaunched until a
+      // privacy policy and a deletion path exist.
+      if (adminPath === "/admin/preview/subscribe") {
+        return new Response(renderSubscribePage(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
       }
       if (adminPath.startsWith("/admin/api/")) {
         const response = await handleAdminApi(request, env, adminPath);
