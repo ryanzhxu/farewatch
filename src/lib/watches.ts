@@ -45,6 +45,7 @@ interface WatchRow {
   median_threshold_pct: number | null;
   pool_type: string | null;
   report_every_search: number;
+  unsubscribe_token: string | null;
 }
 
 export type Watch = NormalizedWatch & {
@@ -58,6 +59,9 @@ export type Watch = NormalizedWatch & {
   // "country" watch (cities alone can't be told apart from an explicit list).
   destinationType: "cities" | "country";
   country: string | null;
+  // Random per-watch token backing the unsubscribe link in alert emails.
+  // Null only for rows written before migration 0007 and not yet backfilled.
+  unsubscribeToken: string | null;
 };
 
 function destinationsColumn(input: WatchInput): string {
@@ -93,6 +97,7 @@ function normalizeRow(row: WatchRow): Watch {
     medianThresholdPct: row.median_threshold_pct,
     poolType: row.pool_type === "priority" || row.pool_type === "regular" ? row.pool_type : null,
     reportEverySearch: row.report_every_search === 1,
+    unsubscribeToken: row.unsubscribe_token,
   };
 }
 
@@ -115,8 +120,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await env.DB.prepare(
-    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, report_every_search, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, report_every_search, unsubscribe_token, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -136,6 +141,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       input.medianThresholdPct ?? null,
       input.poolType ?? null,
       input.reportEverySearch ? 1 : 0,
+      crypto.randomUUID().replace(/-/g, ""),
       now,
       now
     )
@@ -197,4 +203,27 @@ export async function incrementWatchPriorityProgressToday(env: Env, watchId: str
   await env.DB.prepare(`UPDATE watch_priority_progress SET checked_count = checked_count + 1 WHERE day = ? AND watch_id = ?`)
     .bind(day, watchId)
     .run();
+}
+
+// Looks up the watch an unsubscribe link belongs to. The token is a stored
+// random value rather than a signature, so there is nothing to verify -- either
+// a row owns it or the link is not ours.
+export async function findWatchByUnsubscribeToken(env: Env, token: string): Promise<Watch | null> {
+  if (!token) return null;
+  const row = await env.DB.prepare(`SELECT * FROM watches WHERE unsubscribe_token = ?`).bind(token).first<WatchRow>();
+  return row ? normalizeRow(row) : null;
+}
+
+// Honouring an unsubscribe does two things, and both matter: the watch stops
+// running, and the recipient address is cleared. Pausing alone would leave the
+// address in place, so resuming the watch later would silently start mailing
+// someone who asked to be left alone.
+export async function unsubscribeByToken(env: Env, token: string): Promise<boolean> {
+  if (!token) return false;
+  const result = await env.DB.prepare(
+    `UPDATE watches SET active = 0, recipient_email = NULL, updated_at = ? WHERE unsubscribe_token = ?`
+  )
+    .bind(new Date().toISOString(), token)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
 }

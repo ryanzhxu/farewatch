@@ -21,6 +21,13 @@ export interface AlertEmailFields {
   returnDepartureTime?: string;
   returnArrivalTime?: string;
   rawOffer?: unknown;
+  // Absolute link to /u/<token>. Omitted for jobs that mail the owner
+  // (hkgWatch, cxWatch): there is no watch row and nothing to unsubscribe from.
+  unsubscribeUrl?: string;
+}
+
+function escapeAttr(str: string): string {
+  return escapeHtml(str).replace(/"/g, "&quot;");
 }
 
 export function escapeHtml(str: string): string {
@@ -73,6 +80,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     returnDepartureTime,
     returnArrivalTime,
     rawOffer,
+    unsubscribeUrl,
   } = fields;
 
   const subject = note
@@ -146,6 +154,12 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
       </tr>`
     : "";
 
+  // Only rendered when the caller supplies a link, so owner-facing jobs do not
+  // show an Unsubscribe that points nowhere.
+  const unsubscribeFooter = unsubscribeUrl
+    ? `<br><a href="${escapeAttr(unsubscribeUrl)}" style="color:#a39c8c; text-decoration:underline;">Unsubscribe</a>`
+    : "";
+
   const html = `<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"></head>
@@ -207,7 +221,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         ${rawBlock}
         <tr>
           <td style="padding:28px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; color:#a39c8c; font-size:12px; line-height:1.6;">
-            Tracked automatically by your personal flight deal watcher. Fares and availability can change quickly.
+            Farewatch watches this route and emails <strong>only</strong> when a fare drops. Fares and availability change quickly.${unsubscribeFooter}
           </td>
         </tr>
       </table>

@@ -116,3 +116,28 @@ describe("renderAlertEmail", () => {
     expect(html).not.toContain("undefined");
   });
 });
+
+describe("unsubscribe link", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-19", dateIn: "2027-01-04", price: 444, isDeal: true,
+  };
+
+  it("renders an unsubscribe link when the watch has one", () => {
+    const { html } = renderAlertEmail({ ...base, unsubscribeUrl: "https://example.test/u/abc123" });
+    expect(html).toContain("https://example.test/u/abc123");
+    expect(html).toContain("Unsubscribe");
+  });
+
+  it("omits it entirely when there is none, rather than linking nowhere", () => {
+    // hkgWatch and cxWatch mail the owner, not a subscriber -- there is no
+    // watch row and nothing to unsubscribe from.
+    const { html } = renderAlertEmail(base);
+    expect(html).not.toContain("Unsubscribe");
+  });
+
+  it("escapes the url so a crafted token cannot break out of the href", () => {
+    const { html } = renderAlertEmail({ ...base, unsubscribeUrl: 'https://x/u/a"><script>' });
+    expect(html).not.toContain('"><script>');
+  });
+});
