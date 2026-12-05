@@ -153,6 +153,18 @@ describe("calendar-screened provenance label", () => {
     expect(html).toContain("Calendar screened");
   });
 
+  it("puts the label in the footer, below the message, not in the eyebrow", () => {
+    // Option C, chosen 2026-12-05. Placement is the whole point of the choice,
+    // so assert it rather than merely that the string exists somewhere.
+    const { html } = renderAlertEmail({ ...base, screenedByCalendar: true });
+    const footerCopy = html.indexOf("Farewatch watches this route");
+    const label = html.indexOf("Calendar screened");
+    const eyebrow = html.indexOf("Flight Deal");
+    expect(footerCopy).toBeGreaterThan(-1);
+    expect(label).toBeGreaterThan(footerCopy);
+    expect(label).toBeGreaterThan(eyebrow);
+  });
+
   it("labels a non-deal report the same way", () => {
     const { html } = renderAlertEmail({
       ...base, isDeal: false, note: "Nothing near the cap.", screenedByCalendar: true,
