@@ -37,7 +37,8 @@ import {
 async function sendSearchReport(
   env: Env,
   combo: WatchCombo,
-  result: { isDeal: false; note?: string; price?: number }
+  result: { isDeal: false; note?: string; price?: number },
+  screenedByCalendar = false
 ): Promise<void> {
   const { subject, html } = renderAlertEmail({
     jobLabel: `${combo.origin} to ${combo.destination}`,
@@ -48,6 +49,7 @@ async function sendSearchReport(
     isDeal: false,
     note: result.note,
     price: result.price,
+    screenedByCalendar,
   });
   await sendAlert(env, subject, html, ALERTS.toEmail);
 }
@@ -75,11 +77,12 @@ async function evaluateForWatch(
   combo: WatchCombo,
   offers: FlightOffer[],
   priceInsights: PriceInsights | undefined,
-  allowReports: boolean
+  allowReports: boolean,
+  screenedByCalendar = false
 ): Promise<void> {
   if (!offers.length) {
     if (watch.reportEverySearch && allowReports) {
-      await sendSearchReport(env, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` });
+      await sendSearchReport(env, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` }, screenedByCalendar);
     }
     return;
   }
@@ -90,7 +93,7 @@ async function evaluateForWatch(
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
     if (watch.reportEverySearch && allowReports) {
-      await sendSearchReport(env, combo, { isDeal: false, price: cheapest.price });
+      await sendSearchReport(env, combo, { isDeal: false, price: cheapest.price }, screenedByCalendar);
     }
     return;
   }
@@ -116,7 +119,7 @@ async function evaluateForWatch(
 
   if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) {
     if (watch.reportEverySearch && allowReports) {
-      await sendSearchReport(env, combo, { isDeal: false, price: finalOffer.price });
+      await sendSearchReport(env, combo, { isDeal: false, price: finalOffer.price }, screenedByCalendar);
     }
     return;
   }
@@ -125,6 +128,13 @@ async function evaluateForWatch(
   await recordAlert(env, dedupeKey, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, finalOffer.price, finalOffer.source);
 
   const hasReturnLegData = finalOffer !== cheapest;
+  // Only a watch that mails someone else gets an unsubscribe link. A watch with
+  // no recipientEmail goes to the owner, who manages it from the admin page --
+  // offering them a one-click link to silently pause their own watch is a trap.
+  const unsubscribeUrl =
+    watch.recipientEmail && watch.unsubscribeToken
+      ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
+      : undefined;
   const { subject, html } = renderAlertEmail({
     jobLabel: `${combo.origin} to ${combo.destination}`,
     origin: combo.origin,
@@ -139,6 +149,8 @@ async function evaluateForWatch(
     arrivalTime: cheapest.arrivalTime,
     returnDepartureTime: hasReturnLegData ? finalOffer.departureTime : undefined,
     returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
+    unsubscribeUrl,
+    screenedByCalendar,
   });
   // A watch with no recipientEmail already goes `to` the owner -- bcc'ing
   // them too would duplicate the email in their own inbox.
@@ -185,7 +197,7 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
         isDeal: false,
         price: cheapest,
         note: `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
-      });
+      }, true);
     }
     return;
   }
@@ -210,7 +222,7 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
     await logPriceCheck(env, "watch", candidate.combo.origin, candidate.combo.destination, candidate.combo.dateOut, candidate.combo.dateIn, cheapest, true, priceInsights);
   }
 
-  await evaluateForWatch(env, watch, candidate.combo, offers, priceInsights, true);
+  await evaluateForWatch(env, watch, candidate.combo, offers, priceInsights, true, true);
 }
 
 // Spends exactly one SerpApi call for `watchId`. `searched` carries the tick's

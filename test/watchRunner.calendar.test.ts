@@ -75,6 +75,17 @@ describe("runWatchOnce with screening disabled", () => {
     expect(net.calls.map((c) => c.engine)).toEqual(["google_flights"]);
   });
 
+  it("does not label an email from the per-date-pair path", async () => {
+    const id = insertWatch(db, { max_price_cad: 9999 });
+    const net = stubNetwork({ flights: () => flightsResponse });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.emails).toHaveLength(1);
+    expect((net.emails[0] as { html: string }).html).not.toContain("Calendar screened");
+  });
+
   it("prices exactly one date pair from the cartesian pool", async () => {
     const id = insertWatch(db);
     const net = stubNetwork({ flights: () => flightsResponse });
@@ -135,6 +146,20 @@ describe("runWatchOnce with screening enabled", () => {
     await runWatchOnce(env as never, id);
 
     expect(net.emails).toHaveLength(1);
+  });
+
+  it("labels the email as calendar screened", async () => {
+    const id = insertWatch(db);
+    const net = stubNetwork({
+      calendar: () => calendarPrices(9, (d) => (d === "2026-12-26" ? 444 : 100)),
+      flights: () => flightsResponse,
+    });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.emails).toHaveLength(1);
+    expect((net.emails[0] as { html: string }).html).toContain("Calendar screened");
   });
 
   it("logs one price_checks row, not one per screened date pair", async () => {

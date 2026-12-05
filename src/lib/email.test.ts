@@ -116,3 +116,104 @@ describe("renderAlertEmail", () => {
     expect(html).not.toContain("undefined");
   });
 });
+
+describe("unsubscribe link", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-19", dateIn: "2027-01-04", price: 444, isDeal: true,
+  };
+
+  it("renders an unsubscribe link when the watch has one", () => {
+    const { html } = renderAlertEmail({ ...base, unsubscribeUrl: "https://example.test/u/abc123" });
+    expect(html).toContain("https://example.test/u/abc123");
+    expect(html).toContain("Unsubscribe");
+  });
+
+  it("omits it entirely when there is none, rather than linking nowhere", () => {
+    // hkgWatch and cxWatch mail the owner, not a subscriber -- there is no
+    // watch row and nothing to unsubscribe from.
+    const { html } = renderAlertEmail(base);
+    expect(html).not.toContain("Unsubscribe");
+  });
+
+  it("escapes the url so a crafted token cannot break out of the href", () => {
+    const { html } = renderAlertEmail({ ...base, unsubscribeUrl: 'https://x/u/a"><script>' });
+    expect(html).not.toContain('"><script>');
+  });
+});
+
+describe("calendar-screened provenance label", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-19", dateIn: "2027-01-04", price: 506, isDeal: true,
+  };
+
+  it("labels a deal email that came through calendar screening", () => {
+    const { html } = renderAlertEmail({ ...base, screenedByCalendar: true });
+    expect(html).toContain("Calendar screened");
+  });
+
+  it("puts the label in the footer, below the message, not in the eyebrow", () => {
+    // Option C, chosen 2026-12-05. Placement is the whole point of the choice,
+    // so assert it rather than merely that the string exists somewhere.
+    const { html } = renderAlertEmail({ ...base, screenedByCalendar: true });
+    const footerCopy = html.indexOf("Farewatch watches this route");
+    const label = html.indexOf("Calendar screened");
+    const eyebrow = html.indexOf("Flight Deal");
+    expect(footerCopy).toBeGreaterThan(-1);
+    expect(label).toBeGreaterThan(footerCopy);
+    expect(label).toBeGreaterThan(eyebrow);
+  });
+
+  it("labels a non-deal report the same way", () => {
+    const { html } = renderAlertEmail({
+      ...base, isDeal: false, note: "Nothing near the cap.", screenedByCalendar: true,
+    });
+    expect(html).toContain("Calendar screened");
+  });
+
+  it("shows no label when the email came from the per-date-pair path", () => {
+    // The default. Every email sent before this feature, and every email from
+    // a watch the planner declines, must look exactly as it did.
+    expect(renderAlertEmail(base).html).not.toContain("Calendar screened");
+    expect(renderAlertEmail({ ...base, screenedByCalendar: false }).html).not.toContain("Calendar screened");
+  });
+});
+
+describe("Soft consumer theme", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-26", dateIn: "2027-01-11", price: 495, isDeal: true, dealPct: 18,
+  };
+
+  it("uses the approved palette", () => {
+    const { html } = renderAlertEmail(base);
+    expect(html).toContain("#EEF3F0"); // ground
+    expect(html).toContain("#10233F"); // ink
+    expect(html).toContain("#0FBF8F"); // accent
+  });
+
+  it("leaves no trace of the old cream-and-Georgia template", () => {
+    // Without this, a regression to the previous theme passes every other
+    // test in this file, because they all assert content rather than styling.
+    const { html } = renderAlertEmail(base);
+    expect(html).not.toContain("Georgia");
+    expect(html).not.toContain("#f7f4ee");
+    expect(html).not.toContain("#1c1a17");
+  });
+
+  it("leads with the route rather than the job label", () => {
+    const { html } = renderAlertEmail(base);
+    const route = html.indexOf("YVR <span");
+    const price = html.indexOf("$495");
+    expect(route).toBeGreaterThan(-1);
+    expect(route).toBeLessThan(price);
+  });
+
+  it("still degrades to a system sans when the webfont is stripped", () => {
+    // Gmail and Outlook drop @font-face; the stack has to carry them.
+    const { html } = renderAlertEmail(base);
+    expect(html).toContain("'DM Sans'");
+    expect(html).toContain("Helvetica, Arial, sans-serif");
+  });
+});
