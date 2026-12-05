@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planCalendarSweep, screenCalendarPoints, sweepStrategy, pickCalendarCandidate, type CalendarPricePoint } from "./calendarPlan";
+import { planCalendarSweep, screenCalendarPoints, sweepStrategy, pickCalendarCandidate, sweepCallCost, type CalendarPricePoint } from "./calendarPlan";
 import type { NormalizedWatch } from "./watchPool";
 import { CALENDAR_SCREENING_ENABLED } from "../config";
 
@@ -278,5 +278,21 @@ describe("production safety", () => {
     // on cost (single dates), and the two weekend scans use buildWeekendPool,
     // which does not reduce to a fixed trip length.
     expect(sweepStrategy(baseWatch(shape), CALENDAR_SCREENING_ENABLED)).toEqual({ kind: "direct" });
+  });
+});
+
+describe("sweepCallCost", () => {
+  const poolSize = () => 72; // ruther_yyz's cartesian pool: 1 city x 8 x 9
+
+  it("reports the calendar query count when screening applies", () => {
+    expect(sweepCallCost(baseWatch({}), true, poolSize)).toBe(16);
+  });
+
+  it("reports the full pool when it does not", () => {
+    expect(sweepCallCost(baseWatch({}), false, poolSize)).toBe(72);
+  });
+
+  it("reports the full pool for a watch the planner declines", () => {
+    expect(sweepCallCost(baseWatch({ poolType: "regular" }), true, poolSize)).toBe(72);
   });
 });
