@@ -39,6 +39,26 @@ export function escapeHtml(str: string): string {
   return str.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string);
 }
 
+// Soft consumer theme, approved 2026-12-05.
+const C = {
+  bg: "#EEF3F0",
+  ink: "#10233F",
+  muted: "#6B7C93",
+  rule: "#DDE6E0",
+  accent: "#0FBF8F",
+  onAccent: "#FFFFFF",
+  pillBg: "#DFF3EC",
+  pillInk: "#0A7D5C",
+};
+
+// DM Sans is the brand face, but email cannot rely on a webfont: Gmail strips
+// @font-face and Outlook's Word renderer ignores it outright. The @font-face
+// below is progressive enhancement -- Apple Mail and iOS Mail honour it, and
+// everyone else lands on a system sans of similar character. The design still
+// reads correctly either way because the palette, spacing and shapes carry it,
+// not the typeface.
+const FONT = "'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
 const WEEKDAY_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   month: "short",
@@ -100,33 +120,35 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   const legTimesRow =
     departLegTimes || returnLegTimes
       ? `<tr>
-          <td style="padding:6px 16px 14px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#5a5346; line-height:1.6; vertical-align:top;">${departLegTimes}</td>
-          <td style="padding:6px 0 14px 16px; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#5a5346; line-height:1.6; vertical-align:top; border-left:1px solid #e3ddce;">${returnLegTimes}</td>
+          <td style="padding:6px 16px 14px 0; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top;">${departLegTimes}</td>
+          <td style="padding:6px 0 14px 16px; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top; border-left:1px solid ${C.rule};">${returnLegTimes}</td>
         </tr>`
       : "";
 
   const badge =
     isDeal && dealPct !== undefined
-      ? `<span style="display:inline-block; border:1px solid #1c1a17; color:#1c1a17; font-size:12px; font-weight:bold; letter-spacing:0.5px; padding:5px 10px; border-radius:3px;">${dealPct}% OFF USUAL</span>`
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>
+           <td style="background-color:${C.accent}; border-radius:999px; padding:5px 12px; font-family:${FONT}; font-size:11px; font-weight:bold; letter-spacing:0.4px; color:${C.onAccent};">${dealPct}% OFF USUAL</td>
+         </tr></table>`
       : "";
 
   const prose = note
     ? note
     : isDeal
-      ? `That's $${price} CAD &mdash; well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}.`
+      ? `Well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}.`
       : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD &mdash; no alert-worthy deal this time.`;
 
   const priceBlock = note
     ? ""
     : `<tr>
-          <td style="padding:22px 8px 0 8px; font-family:Arial, Helvetica, sans-serif;">
+          <td style="padding:20px 8px 0 8px; font-family:${FONT};">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
-                <td>
-                  <span style="font-family:Georgia, serif; font-size:40px; color:#1c1a17; font-weight:bold;">$${price}</span>
-                  <span style="font-size:15px; color:#8a8172;">&nbsp;CAD</span>
+                <td style="vertical-align:middle;">
+                  <span style="font-family:${FONT}; font-size:34px; color:${C.ink}; font-weight:bold; letter-spacing:-0.5px;">$${price}</span>
+                  <span style="font-family:${FONT}; font-size:13px; color:${C.muted};">&nbsp;CAD</span>
                 </td>
-                <td align="right">${badge}</td>
+                <td align="right" style="vertical-align:middle;">${badge}</td>
               </tr>
             </table>
           </td>
@@ -134,12 +156,12 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
 
   const cta = isDeal
     ? `<tr>
-        <td style="padding:28px 8px 0 8px;">
+        <td style="padding:26px 8px 0 8px;">
           <table role="presentation" cellpadding="0" cellspacing="0" border="0">
             <tr>
-              <td style="background-color:#1c1a17; border-radius:4px;">
+              <td style="background-color:${C.accent}; border-radius:999px;">
                 <a href="https://www.google.com/travel/flights?q=Flights%20from%20${origin}%20to%20${destination}%20on%20${dateOut}%20through%20${dateIn}"
-                   style="display:inline-block; padding:13px 28px; font-family:Arial, Helvetica, sans-serif; font-size:14px; font-weight:bold; color:#f7f4ee; text-decoration:none; letter-spacing:0.3px;">
+                   style="display:inline-block; padding:14px 28px; font-family:${FONT}; font-size:14px; font-weight:bold; color:${C.onAccent}; text-decoration:none;">
                   View these dates on Google Flights
                 </a>
               </td>
@@ -151,10 +173,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
 
   const rawBlock = rawOffer
     ? `<tr>
-        <td style="padding:22px 8px 0 8px; font-family:Arial, Helvetica, sans-serif;">
+        <td style="padding:22px 8px 0 8px; font-family:${FONT};">
           <details>
-            <summary style="cursor:pointer; font-size:11px; color:#8a8172; letter-spacing:1px; text-transform:uppercase;">Full flight data</summary>
-            <pre style="margin:10px 0 0 0; padding:12px; background-color:#f0ece2; border-radius:4px; font-size:11px; line-height:1.5; color:#5a5346; white-space:pre-wrap; word-break:break-word;">${escapeHtml(JSON.stringify(rawOffer, null, 2))}</pre>
+            <summary style="cursor:pointer; font-size:11px; color:${C.muted}; letter-spacing:1px; text-transform:uppercase;">Full flight data</summary>
+            <pre style="margin:10px 0 0 0; padding:12px; background-color:#FFFFFF; border:1px solid ${C.rule}; border-radius:12px; font-size:11px; line-height:1.5; color:${C.muted}; white-space:pre-wrap; word-break:break-word;">${escapeHtml(JSON.stringify(rawOffer, null, 2))}</pre>
           </details>
         </td>
       </tr>`
@@ -164,26 +186,22 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // show an Unsubscribe that points nowhere.
   const unsubscribeRow = unsubscribeUrl
     ? `<tr>
-          <td style="padding:10px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; font-size:12px;">
-            <a href="${escapeAttr(unsubscribeUrl)}" style="color:#a39c8c; text-decoration:underline;">Unsubscribe</a>
+          <td style="padding:12px 8px 0 8px; font-family:${FONT}; font-size:12px;">
+            <a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>
           </td>
         </tr>`
     : "";
 
   // Option C, chosen 2026-12-05: a tinted pill on its own line in the footer,
-  // below the message rather than beside the eyebrow.
-  //
-  // Uses the green chip trio already in the product (the admin page's Active
-  // badge) rather than the Soft consumer mint, because this template is still
-  // the cream/Georgia one -- mint would read as a foreign object until the
-  // email is re-themed, at which point these three hexes become the mint set.
+  // below the message rather than beside the eyebrow. A one-cell table rather
+  // than a styled span, because Outlook ignores padding on inline elements.
   const screenedRow = screenedByCalendar
     ? `<tr>
-          <td style="padding:12px 8px 0 8px;">
+          <td style="padding:14px 8px 0 8px;">
             <table role="presentation" cellpadding="0" cellspacing="0" border="0">
               <tr>
-                <td style="background-color:#e4f3e6; border-radius:12px; padding:5px 12px; font-family:Arial, Helvetica, sans-serif; font-size:11px; font-weight:bold; letter-spacing:0.5px; color:#1f7a33;">
-                  <span style="color:#2fa84f;">&#9679;</span>&nbsp; Calendar screened
+                <td style="background-color:${C.pillBg}; border-radius:999px; padding:6px 13px; font-family:${FONT}; font-size:11px; font-weight:bold; letter-spacing:0.4px; color:${C.pillInk};">
+                  <span style="color:${C.accent};">&#9679;</span>&nbsp; Calendar screened
                 </td>
               </tr>
             </table>
@@ -193,54 +211,62 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
 
   const html = `<!DOCTYPE html>
 <html>
-<head><meta charset="UTF-8"></head>
-<body style="margin:0; padding:0; background-color:#f7f4ee;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f7f4ee;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @font-face {
+    font-family: 'DM Sans';
+    font-style: normal;
+    font-weight: 400 700;
+    src: url(https://fonts.gstatic.com/s/dmsans/v15/rP2tp2ywxg089UriCZa4ET-DOIc.woff2) format('woff2');
+  }
+</style>
+</head>
+<body style="margin:0; padding:0; background-color:${C.bg};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${C.bg};">
   <tr>
-    <td align="center" style="padding:40px 16px;">
+    <td align="center" style="padding:36px 16px;">
       <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:580px; max-width:580px;">
         <tr>
-          <td style="padding:0 8px 10px 8px; font-family:Arial, Helvetica, sans-serif; color:#8a8172; font-size:11px; letter-spacing:2px; text-transform:uppercase;">
+          <td style="padding:0 8px 26px 8px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td style="width:12px; height:12px; background-color:${C.accent}; border-radius:6px; font-size:0; line-height:0;">&nbsp;</td>
+              <td style="padding-left:8px; font-family:${FONT}; font-size:14px; font-weight:bold; color:${C.ink};">farewatch</td>
+            </tr></table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:0 8px 8px 8px; font-family:${FONT}; color:${C.accent}; font-size:11px; letter-spacing:1.6px;">
             ${isDeal ? "Flight Deal" : "Search Report"}
           </td>
         </tr>
         <tr>
-          <td style="padding:0 8px 4px 8px; font-family:Georgia, 'Times New Roman', serif; color:#1c1a17; font-size:28px; line-height:1.3; font-weight:normal;">
-            ${jobLabel}
+          <td style="padding:0 8px 16px 8px; font-family:${FONT}; color:${C.ink}; font-size:34px; line-height:1.15; font-weight:bold; letter-spacing:-0.6px;">
+            ${origin} <span style="color:${C.muted}; font-weight:normal; font-size:22px;">&rarr;</span> ${destination}
           </td>
         </tr>
         <tr>
-          <td style="padding:14px 8px 18px 8px;">
-            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-              <tr>
-                <td style="font-family:Georgia, serif; font-size:18px; color:#1c1a17; font-weight:bold;">${origin}</td>
-                <td style="padding:0 10px; font-family:Arial, Helvetica, sans-serif; color:#b0a893; font-size:14px;">&middot;&middot;&middot;&middot;&middot;&middot; &#9992; &middot;&middot;&middot;&middot;&middot;&middot;</td>
-                <td style="font-family:Georgia, serif; font-size:18px; color:#1c1a17; font-weight:bold;">${destination}</td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0 8px; border-top:1px solid #e3ddce; font-size:0;">&nbsp;</td>
+          <td style="padding:0 8px; border-top:1px solid ${C.rule}; font-size:0; line-height:0;">&nbsp;</td>
         </tr>
         ${priceBlock}
         <tr>
-          <td style="padding:10px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; color:#5a5346; font-size:15px; line-height:1.6;">
+          <td style="padding:10px 8px 0 8px; font-family:${FONT}; color:${C.muted}; font-size:14px; line-height:1.6;">
             ${prose}
           </td>
         </tr>
         <tr>
           <td style="padding:22px 8px 0 8px;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e3ddce; border-bottom:1px solid #e3ddce;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.rule}; border-bottom:1px solid ${C.rule};">
               <tr>
-                <td style="padding:12px 16px 0 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:50%; vertical-align:top; letter-spacing:0.5px;">DEPART</td>
-                <td style="padding:12px 0 0 16px; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#8a8172; width:50%; vertical-align:top; letter-spacing:0.5px; border-left:1px solid #e3ddce;">RETURN</td>
+                <td style="padding:12px 16px 0 0; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px;">DEPART</td>
+                <td style="padding:12px 0 0 16px; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px; border-left:1px solid ${C.rule};">RETURN</td>
               </tr>
               <tr>
-                <td style="padding:2px 16px ${legTimesRow ? 0 : 14}px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold; vertical-align:top;">
+                <td style="padding:2px 16px ${legTimesRow ? 0 : 14}px 0; font-family:${FONT}; font-size:15px; color:${C.ink}; font-weight:bold; vertical-align:top;">
                   ${formatWeekdayDate(dateOut)}
                 </td>
-                <td style="padding:2px 0 ${legTimesRow ? 0 : 14}px 16px; font-family:Arial, Helvetica, sans-serif; font-size:15px; color:#1c1a17; font-weight:bold; vertical-align:top; border-left:1px solid #e3ddce;">
+                <td style="padding:2px 0 ${legTimesRow ? 0 : 14}px 16px; font-family:${FONT}; font-size:15px; color:${C.ink}; font-weight:bold; vertical-align:top; border-left:1px solid ${C.rule};">
                   ${formatWeekdayDate(dateIn)}
                 </td>
               </tr>
@@ -251,7 +277,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         ${cta}
         ${rawBlock}
         <tr>
-          <td style="padding:28px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; color:#a39c8c; font-size:12px; line-height:1.6;">
+          <td style="padding:30px 8px 0 8px; font-family:${FONT}; color:${C.muted}; font-size:12px; line-height:1.6;">
             Farewatch watches this route and emails <strong>only</strong> when a fare drops. Fares and availability change quickly.
           </td>
         </tr>
