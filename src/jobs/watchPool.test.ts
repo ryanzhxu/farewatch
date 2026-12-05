@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, comboKey, shareableCombos, type NormalizedWatch } from "./watchPool";
+import { buildSimplePool, buildWeekendPool, isDealHit, appliesGoogleLowSignal, comboKey, shareableCombos, simplePoolSize, type NormalizedWatch } from "./watchPool";
 
 function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
   return {
@@ -159,5 +159,23 @@ describe("shareableCombos", () => {
   it("excludes searches that are not in this watch's pool", () => {
     const shared = shareableCombos(pool, new Set(["YVR:YUL:2026-12-19:2027-01-04"]), new Set());
     expect(shared).toEqual([]);
+  });
+});
+
+describe("simplePoolSize", () => {
+  it("matches buildSimplePool's length without building it", () => {
+    for (const w of [
+      baseWatch({}),
+      baseWatch({ cities: [{ code: "YYZ", nearby: false }, { code: "LAS", nearby: true }] }),
+      baseWatch({ departStart: "2026-12-19", departEnd: "2026-12-26", returnStart: "2027-01-04", returnEnd: "2027-01-12" }),
+      baseWatch({ departStart: "2027-01-01", departEnd: "2027-01-30", returnStart: "2027-03-01", returnEnd: "2027-03-30" }),
+    ]) {
+      expect(simplePoolSize(w)).toBe(buildSimplePool(w).length);
+    }
+  });
+
+  it("is zero when a date window is inverted, as buildSimplePool is", () => {
+    const w = baseWatch({ departStart: "2027-03-10", departEnd: "2027-03-01" });
+    expect(simplePoolSize(w)).toBe(buildSimplePool(w).length);
   });
 });
