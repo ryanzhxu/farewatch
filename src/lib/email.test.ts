@@ -179,3 +179,41 @@ describe("calendar-screened provenance label", () => {
     expect(renderAlertEmail({ ...base, screenedByCalendar: false }).html).not.toContain("Calendar screened");
   });
 });
+
+describe("Soft consumer theme", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-26", dateIn: "2027-01-11", price: 495, isDeal: true, dealPct: 18,
+  };
+
+  it("uses the approved palette", () => {
+    const { html } = renderAlertEmail(base);
+    expect(html).toContain("#EEF3F0"); // ground
+    expect(html).toContain("#10233F"); // ink
+    expect(html).toContain("#0FBF8F"); // accent
+  });
+
+  it("leaves no trace of the old cream-and-Georgia template", () => {
+    // Without this, a regression to the previous theme passes every other
+    // test in this file, because they all assert content rather than styling.
+    const { html } = renderAlertEmail(base);
+    expect(html).not.toContain("Georgia");
+    expect(html).not.toContain("#f7f4ee");
+    expect(html).not.toContain("#1c1a17");
+  });
+
+  it("leads with the route rather than the job label", () => {
+    const { html } = renderAlertEmail(base);
+    const route = html.indexOf("YVR <span");
+    const price = html.indexOf("$495");
+    expect(route).toBeGreaterThan(-1);
+    expect(route).toBeLessThan(price);
+  });
+
+  it("still degrades to a system sans when the webfont is stripped", () => {
+    // Gmail and Outlook drop @font-face; the stack has to carry them.
+    const { html } = renderAlertEmail(base);
+    expect(html).toContain("'DM Sans'");
+    expect(html).toContain("Helvetica, Arial, sans-serif");
+  });
+});
