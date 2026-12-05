@@ -162,14 +162,33 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
 
   // Only rendered when the caller supplies a link, so owner-facing jobs do not
   // show an Unsubscribe that points nowhere.
-  const unsubscribeFooter = unsubscribeUrl
-    ? `<br><a href="${escapeAttr(unsubscribeUrl)}" style="color:#a39c8c; text-decoration:underline;">Unsubscribe</a>`
+  const unsubscribeRow = unsubscribeUrl
+    ? `<tr>
+          <td style="padding:10px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; font-size:12px;">
+            <a href="${escapeAttr(unsubscribeUrl)}" style="color:#a39c8c; text-decoration:underline;">Unsubscribe</a>
+          </td>
+        </tr>`
     : "";
 
-  // Sits beside the eyebrow rather than in its own row: it is provenance, not
-  // news, and should not compete with the route or the price.
-  const screenedLabel = screenedByCalendar
-    ? ` <span style="color:#b0a893;">&middot;</span> <span style="color:#8a8172; border:1px solid #e3ddce; border-radius:3px; padding:2px 6px; letter-spacing:1px;">Calendar screened</span>`
+  // Option C, chosen 2026-12-05: a tinted pill on its own line in the footer,
+  // below the message rather than beside the eyebrow.
+  //
+  // Uses the green chip trio already in the product (the admin page's Active
+  // badge) rather than the Soft consumer mint, because this template is still
+  // the cream/Georgia one -- mint would read as a foreign object until the
+  // email is re-themed, at which point these three hexes become the mint set.
+  const screenedRow = screenedByCalendar
+    ? `<tr>
+          <td style="padding:12px 8px 0 8px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="background-color:#e4f3e6; border-radius:12px; padding:5px 12px; font-family:Arial, Helvetica, sans-serif; font-size:11px; font-weight:bold; letter-spacing:0.5px; color:#1f7a33;">
+                  <span style="color:#2fa84f;">&#9679;</span>&nbsp; Calendar screened
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>`
     : "";
 
   const html = `<!DOCTYPE html>
@@ -182,7 +201,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
       <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:580px; max-width:580px;">
         <tr>
           <td style="padding:0 8px 10px 8px; font-family:Arial, Helvetica, sans-serif; color:#8a8172; font-size:11px; letter-spacing:2px; text-transform:uppercase;">
-            ${isDeal ? "Flight Deal" : "Search Report"}${screenedLabel}
+            ${isDeal ? "Flight Deal" : "Search Report"}
           </td>
         </tr>
         <tr>
@@ -233,9 +252,11 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         ${rawBlock}
         <tr>
           <td style="padding:28px 8px 0 8px; font-family:Arial, Helvetica, sans-serif; color:#a39c8c; font-size:12px; line-height:1.6;">
-            Farewatch watches this route and emails <strong>only</strong> when a fare drops. Fares and availability change quickly.${unsubscribeFooter}
+            Farewatch watches this route and emails <strong>only</strong> when a fare drops. Fares and availability change quickly.
           </td>
         </tr>
+        ${screenedRow}
+        ${unsubscribeRow}
       </table>
     </td>
   </tr>
