@@ -252,21 +252,31 @@ describe("pickCalendarCandidate", () => {
 });
 
 describe("production safety", () => {
-  it("ships with screening off, so no live watch can change path by accident", () => {
-    // A deliberate tripwire. Enabling calendar screening changes which dates
-    // get priced and how many calls a sweep costs, so it must be a conscious
-    // edit that also updates this test -- not something that rides along in an
-    // unrelated change.
-    expect(CALENDAR_SCREENING_ENABLED).toBe(false);
+  it("ships with screening ON", () => {
+    // Enabled 2026-12-05 after two live rehearsals in which the calendar's
+    // screening estimate matched the google_flights price to the dollar.
+    // Still a tripwire: turning it back off must be a conscious edit that
+    // updates this test, not something that rides along in another change.
+    expect(CALENDAR_SCREENING_ENABLED).toBe(true);
+  });
+
+  it("routes ruther_yyz through calendar screening, 72 direct calls down to 16", () => {
+    const strategy = sweepStrategy(
+      baseWatch({ departStart: "2026-12-19", departEnd: "2026-12-26", returnStart: "2027-01-04", returnEnd: "2027-01-12", poolType: null }),
+      CALENDAR_SCREENING_ENABLED
+    );
+    expect(strategy.kind).toBe("calendar");
+    expect(strategy.kind === "calendar" && strategy.plan.queries).toHaveLength(16);
   });
 
   it.each([
-    ["Friend watch: ruther_yyz", { departStart: "2026-12-19", departEnd: "2026-12-26", returnStart: "2027-01-04", returnEnd: "2027-01-12", poolType: null }],
     ["Friend watch: shlok_canada", { departStart: "2026-12-24", departEnd: "2026-12-24", returnStart: "2026-12-28", returnEnd: "2026-12-28", poolType: null }],
     ["Long weekend scan", { departStart: "2026-11-21", departEnd: "2027-01-27", returnStart: "2026-11-21", returnEnd: "2027-01-27", poolType: "priority" as const }],
     ["Weekend trip scan", { departStart: "2026-11-21", departEnd: "2027-01-27", returnStart: "2026-11-21", returnEnd: "2027-01-27", poolType: "regular" as const }],
-  ])("keeps %s on the direct path under the shipped config", (_name, shape) => {
-    // Every watch in production D1 as of 2026-12-04.
+  ])("leaves %s on the direct path even with screening on", (_name, shape) => {
+    // Three of the four production watches are unaffected: shlok_canada ties
+    // on cost (single dates), and the two weekend scans use buildWeekendPool,
+    // which does not reduce to a fixed trip length.
     expect(sweepStrategy(baseWatch(shape), CALENDAR_SCREENING_ENABLED)).toEqual({ kind: "direct" });
   });
 });
