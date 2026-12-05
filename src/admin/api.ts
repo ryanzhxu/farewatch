@@ -3,6 +3,8 @@ import { CALLS_PER_TICK } from "../config";
 import { buildSimplePool, buildWeekendPool } from "../jobs/watchPool";
 import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
+import { sweepCallCost } from "../jobs/calendarPlan";
+import { CALENDAR_SCREENING_ENABLED } from "../config";
 import { listAllWatches, createWatch, updateWatch, setWatchActive, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
 
@@ -65,17 +67,23 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
   if (path === "/admin/api/watches" && request.method === "GET") {
     const watches = await listAllWatches(env);
     const active = watches.filter((w) => w.active);
-    const weighted: WeightedWatch[] = active.map((w) => ({ id: w.id, weight: w.priorityWeight }));
+    const poolSizeOf = (w: typeof active[number]) =>
+      w.poolType === null ? buildSimplePool(w).length : buildWeekendPool(w, new Date()).length;
+    const costOf = (w: typeof active[number]) => sweepCallCost(w, CALENDAR_SCREENING_ENABLED, (x) => poolSizeOf(x as typeof w));
+    const weighted: WeightedWatch[] = active.map((w) => ({ id: w.id, weight: w.priorityWeight, poolSize: costOf(w) }));
     const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
     const budgetSplit = active.map((w) => {
-      const pool = w.poolType === null ? buildSimplePool(w) : buildWeekendPool(w, new Date());
+      // Against the real cost under the watch's actual strategy, so the
+      // estimate matches what the sweep will do rather than the cartesian
+      // pool it no longer prices.
+      const sweepCost = costOf(w);
       const callsPerDay = (allocation[w.id] ?? 0) * 7;
       return {
         id: w.id,
         name: w.name,
         weight: w.priorityWeight,
         callsPerDay,
-        estimatedDaysToFirstSweep: callsPerDay > 0 ? Math.ceil(pool.length / callsPerDay) : null,
+        estimatedDaysToFirstSweep: callsPerDay > 0 ? Math.ceil(sweepCost / callsPerDay) : null,
       };
     });
     return jsonResponse({ watches, budgetSplit });

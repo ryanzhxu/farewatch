@@ -161,3 +161,17 @@ export function pickCalendarCandidate(watch: NormalizedWatch, screened: Screened
   if (worthPricing.length === 0) return null;
   return worthPricing.reduce((a, b) => (a.price <= b.price ? a : b));
 }
+
+// What one full sweep of this watch actually costs in SerpApi calls, under
+// whichever strategy it will use. The budget allocator needs the real figure:
+// a calendar-screened watch costs its query count (16 for ruther_yyz), not its
+// cartesian pool (72), and feeding the allocator the larger number would
+// reserve capacity the watch cannot spend.
+export function sweepCallCost(
+  watch: NormalizedWatch,
+  screeningEnabled: boolean,
+  poolSizeFor: (w: NormalizedWatch) => number
+): number {
+  const strategy = sweepStrategy(watch, screeningEnabled);
+  return strategy.kind === "calendar" ? strategy.plan.queries.length : poolSizeFor(watch);
+}

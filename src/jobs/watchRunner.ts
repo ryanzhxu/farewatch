@@ -3,6 +3,7 @@ import type { FlightOffer, PriceInsights } from "../types";
 import { ALERTS, CALLS_PER_TICK, CALENDAR_SCREENING_ENABLED } from "../config";
 import {
   sweepStrategy,
+  sweepCallCost,
   screenCalendarPoints,
   pickCalendarCandidate,
   type CalendarPlan,
@@ -286,7 +287,14 @@ export async function runWatchesTick(env: Env): Promise<void> {
   const watches = await listActiveWatches(env);
   if (watches.length === 0) return;
 
-  const weighted: WeightedWatch[] = watches.map((w) => ({ id: w.id, weight: w.priorityWeight }));
+  // poolSize is the REAL cost of a full sweep under the strategy each watch
+  // will actually use, so the allocator stops reserving budget a small watch
+  // cannot spend. See allocateCallsPerTick.
+  const weighted: WeightedWatch[] = watches.map((w) => ({
+    id: w.id,
+    weight: w.priorityWeight,
+    poolSize: sweepCallCost(w, CALENDAR_SCREENING_ENABLED, (x) => poolFor(x as Watch).length),
+  }));
   const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
 
   // Phase 1 -- spend the tick's calls, never twice on the same search.
