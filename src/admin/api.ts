@@ -4,6 +4,7 @@ import { buildSimplePool, buildWeekendPool } from "../jobs/watchPool";
 import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { listAllWatches, createWatch, updateWatch, setWatchActive, deleteWatch, type WatchInput } from "../lib/watches";
+import { searchAirports } from "../lib/airportSearch";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -45,7 +46,22 @@ function parseWatchInput(body: any): WatchInput | string {
   };
 }
 
+// Max rows a single lookup will return. "a" matches hundreds of airports, and
+// a type-ahead that ships hundreds of rows per keystroke is a bug, not a
+// feature -- the picker only ever shows a handful.
+const AIRPORT_RESULT_CAP = 10;
+
 export async function handleAdminApi(request: Request, env: Env, path: string): Promise<Response | null> {
+  // Airport type-ahead for the origin/destination pickers. Reads a bundled
+  // dataset (src/lib/airportData.ts), so it touches neither D1 nor SerpApi and
+  // costs nothing per call.
+  if (path === "/admin/api/airports" && request.method === "GET") {
+    const params = new URL(request.url).searchParams;
+    const requested = Number(params.get("limit"));
+    const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, AIRPORT_RESULT_CAP) : AIRPORT_RESULT_CAP;
+    return jsonResponse({ airports: searchAirports(params.get("q") ?? "", limit) });
+  }
+
   if (path === "/admin/api/watches" && request.method === "GET") {
     const watches = await listAllWatches(env);
     const active = watches.filter((w) => w.active);
