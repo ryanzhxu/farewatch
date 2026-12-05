@@ -46,7 +46,19 @@ export function renderAdminPage(): string {
      dedicated column -- four lines per card, nothing decorative. */
   .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
   @media (max-width: 860px) { .cards { grid-template-columns: 1fr; } }
-  .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; padding: 14px 16px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 16px;
+    padding: 14px 16px; cursor: pointer;
+    transition: border-color .14s ease, box-shadow .14s ease, transform .14s ease;
+  }
+  .card:hover { border-color: var(--accent); box-shadow: 0 6px 18px rgba(16,35,63,.09); transform: translateY(-2px); }
+  .card:active { transform: translateY(0); box-shadow: none; }
+  .card:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
+  /* The whole card opens the editor, so anything else clickable inside it must
+     stop the click from bubbling -- see stopPropagation in the handlers. */
+  .card .bottom button { cursor: pointer; }
+  .who { font-size: 17px; font-weight: 700; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .whoSub { color: var(--muted); font-size: 11px; margin-top: 2px; }
   .card .top { display: flex; align-items: center; gap: 8px; }
   .route { font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
   .arrow { color: var(--muted); font-size: 13px; }
@@ -278,27 +290,38 @@ function destShort(w) {
 const fmt = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 function renderCards(rows) {
+  // The recipient is the headline, not the route: these are distinguished by
+  // WHO the search is for -- several can share a route, and the owner thinks
+  // of them as "Rose's search", not "the YVR-YYZ one".
   document.getElementById("cards").innerHTML = rows.map((w) => \`
-    <div class="card">
+    <div class="card" tabindex="0" role="button" data-id="\${w.id}"
+         onclick="openForm('\${w.id}')"
+         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openForm('\${w.id}')}">
       <div class="top">
-        <span class="route">\${esc(w.origin)}</span>
-        <span class="arrow">→</span>
-        <span class="route">\${esc(destShort(w))}</span>
-        <span class="spacer"></span>
+        <div style="min-width:0; flex:1;">
+          <div class="who">\${esc(w.recipientEmail || "You")}</div>
+          <div class="whoSub">\${esc(w.name)}</div>
+        </div>
         <span class="cap">$\${w.maxPriceCad}</span>
       </div>
-      <div class="line">\${esc(destLabel(w))}\${w.recipientEmail ? " · for " + esc(w.recipientEmail) : " · for me"}</div>
+      <div class="line" style="margin-top:10px;">
+        <strong style="color:var(--ink); font-size:13px;">\${esc(w.origin)} → \${esc(destShort(w))}</strong>
+        · \${esc(destLabel(w))}
+      </div>
       <div class="line">\${fmt(w.departStart)}–\${fmt(w.departEnd)} → \${fmt(w.returnStart)}–\${fmt(w.returnEnd)}</div>
       <div class="bottom">
         <span class="chip \${w.active ? "on" : "off"}">\${w.active ? "Active" : "Paused"}</span>
         <span class="spacer"></span>
-        <button onclick="openForm('\${w.id}')">Edit</button>
-        <button onclick="pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
-        <button onclick="runNow('\${w.id}')">Run now</button>
-        <button class="danger" onclick="deleteWatchRow('\${w.id}')">Delete</button>
+        <button onclick="stop(event); pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
+        <button onclick="stop(event); runNow('\${w.id}')">Run now</button>
+        <button class="danger" onclick="stop(event); deleteWatchRow('\${w.id}')">Delete</button>
       </div>
     </div>\`).join("");
 }
+
+// Buttons live inside a card that is itself a button. Without this, pausing a
+// watch would also open its editor.
+function stop(e) { e.stopPropagation(); }
 
 function renderBudget(rows) {
   document.getElementById("budgetRows").innerHTML = rows.map((r) => \`
