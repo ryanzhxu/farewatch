@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { planCalendarSweep, screenCalendarPoints, sweepStrategy, pickCalendarCandidate, sweepCallCost, type CalendarPricePoint } from "./calendarPlan";
 import type { NormalizedWatch } from "./watchPool";
+import { buildWeekendPool } from "./watchPool";
 import { CALENDAR_SCREENING_ENABLED } from "../config";
 
 // Mirrors the real production watches (read from D1 2026-12-04) so the planner
@@ -57,12 +58,11 @@ describe("planCalendarSweep", () => {
     expect(plan).toBeNull();
   });
 
-  it.each(["regular", "priority"] as const)("declines a %s pool-type watch", (poolType) => {
-    // "Weekend trip scan" / "Long weekend scan" build their combos through
-    // buildWeekendPool, which picks specific Friday/Saturday/long-weekend date
-    // pairs and carries saturdayDepartureVariant. That is not a cartesian
-    // product and does not reduce to one fixed trip length, so screening must
-    // leave these on the existing path entirely.
+  it.each(["priority"] as const)("declines a %s pool-type watch", (poolType) => {
+    // Long weekends come from the holiday calendar: a few specific dates with
+    // lengths that vary per holiday, so a window-wide calendar call returns 68
+    // points to find 9 wanted ones. Regular weekend pools DO reduce to fixed
+    // trip lengths and are screened -- see the weekend-pool describe below.
     const plan = planCalendarSweep(
       baseWatch({
         poolType,
@@ -272,11 +272,10 @@ describe("production safety", () => {
   it.each([
     ["Friend watch: shlok_canada", { departStart: "2026-12-24", departEnd: "2026-12-24", returnStart: "2026-12-28", returnEnd: "2026-12-28", poolType: null }],
     ["Long weekend scan", { departStart: "2026-11-21", departEnd: "2027-01-27", returnStart: "2026-11-21", returnEnd: "2027-01-27", poolType: "priority" as const }],
-    ["Weekend trip scan", { departStart: "2026-11-21", departEnd: "2027-01-27", returnStart: "2026-11-21", returnEnd: "2027-01-27", poolType: "regular" as const }],
   ])("leaves %s on the direct path even with screening on", (_name, shape) => {
-    // Three of the four production watches are unaffected: shlok_canada ties
-    // on cost (single dates), and the two weekend scans use buildWeekendPool,
-    // which does not reduce to a fixed trip length.
+    // shlok_canada ties on cost (single dates); Long weekend scan is a
+    // priority pool. Weekend trip scan is NOT here any more -- it is screened
+    // now, 135 combos down to 15 calls.
     expect(sweepStrategy(baseWatch(shape), CALENDAR_SCREENING_ENABLED)).toEqual({ kind: "direct" });
   });
 });
@@ -293,6 +292,82 @@ describe("sweepCallCost", () => {
   });
 
   it("reports the full pool for a watch the planner declines", () => {
-    expect(sweepCallCost(baseWatch({ poolType: "regular" }), true, poolSize)).toBe(72);
+    expect(sweepCallCost(baseWatch({ poolType: "priority" }), true, poolSize)).toBe(72);
+  });
+});
+
+describe("planCalendarSweep for weekend pools", () => {
+  // "Weekend trip scan" as it sits in production: 12 cities, 3 of them nearby,
+  // a 68-day window containing 9 Fridays.
+  const weekendWatch = () =>
+    baseWatch({
+      poolType: "regular",
+      departStart: "2026-11-21",
+      departEnd: "2027-01-27",
+      returnStart: "2026-11-21",
+      returnEnd: "2027-01-27",
+      cities: [
+        { code: "LAS", nearby: true }, { code: "LAX", nearby: true }, { code: "SFO", nearby: true },
+        { code: "BOS", nearby: false }, { code: "ORD", nearby: false }, { code: "DCA", nearby: false },
+        { code: "PHL", nearby: false }, { code: "IAH", nearby: false }, { code: "ATL", nearby: false },
+        { code: "DTW", nearby: false }, { code: "YYZ", nearby: false }, { code: "YUL", nearby: false },
+      ],
+    });
+
+  it("emits one 2-day query per city, plus a 1-day query per nearby city", () => {
+    // A weekend trip IS a fixed trip length: Friday->Sunday is 2 days, and the
+    // nearby-city Saturday variant is 1. That is what makes these screenable.
+    const plan = planCalendarSweep(weekendWatch());
+    expect(plan).not.toBeNull();
+    const byLength = plan!.queries.reduce<Record<number, number>>((acc, q) => {
+      acc[q.tripLengthDays] = (acc[q.tripLengthDays] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(byLength).toEqual({ 2: 12, 1: 3 });
+    expect(plan!.queries).toHaveLength(15);
+  });
+
+  it("costs far less than pricing every weekend combo directly", () => {
+    const watch = weekendWatch();
+    const direct = buildWeekendPool(watch, new Date("2026-11-21T00:00:00Z")).length;
+    const plan = planCalendarSweep(watch)!;
+    expect(direct).toBe(135);
+    expect(plan.queries.length).toBeLessThan(direct / 5);
+  });
+
+  it("still declines a priority pool", () => {
+    // Long weekends come from the holiday calendar with varying lengths and a
+    // handful of specific dates, so a window-wide calendar call buys almost
+    // nothing. Left on the direct path deliberately.
+    expect(planCalendarSweep(baseWatch({ poolType: "priority" }))).toBeNull();
+  });
+});
+
+describe("screenCalendarPoints against an explicit combo set", () => {
+  it("keeps only the date pairs the pool actually wants", () => {
+    // Weekend pools are screened by MEMBERSHIP in the real pool, not by a
+    // weekday rule re-derived here. The calendar returns every departure in
+    // the range; only the Fridays belong, and the pool is the authority on
+    // which those are.
+    const watch = baseWatch({ poolType: "regular" });
+    const allowed = new Set(["YVR:YYZ:2026-12-25:2026-12-27"]);
+    const screened = screenCalendarPoints(watch, "YYZ", [
+      { outboundDate: "2026-12-24", returnDate: "2026-12-26", price: 300, lowPrice: false },
+      { outboundDate: "2026-12-25", returnDate: "2026-12-27", price: 410, lowPrice: true },
+      { outboundDate: "2026-12-26", returnDate: "2026-12-28", price: 290, lowPrice: false },
+    ], allowed);
+
+    expect(screened).toHaveLength(1);
+    expect(screened[0].combo.dateOut).toBe("2026-12-25");
+    expect(screened[0].price).toBe(410);
+  });
+
+  it("falls back to the date-window check when no set is given", () => {
+    const screened = screenCalendarPoints(baseWatch({}), "YYZ", [
+      { outboundDate: "2026-12-19", returnDate: "2027-01-05", price: 400, lowPrice: false },
+      { outboundDate: "2026-12-19", returnDate: "2027-02-20", price: 200, lowPrice: false },
+    ]);
+    expect(screened).toHaveLength(1);
+    expect(screened[0].combo.dateIn).toBe("2027-01-05");
   });
 });

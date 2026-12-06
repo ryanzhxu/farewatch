@@ -198,7 +198,14 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
     () => []
   );
 
-  const screened = screenCalendarPoints(watch, query.destination, points);
+  // For a weekend pool, buildWeekendPool stays the authority on which date
+  // pairs belong: the calendar returns every departure in the range, and only
+  // the Fridays (plus nearby-city Saturdays) are wanted. Screening by
+  // membership rather than by a weekday rule re-derived here means the two can
+  // never drift apart.
+  const allowed =
+    watch.poolType === "regular" ? new Set(poolFor(watch).map(comboKey)) : undefined;
+  const screened = screenCalendarPoints(watch, query.destination, points, allowed);
   const candidate = pickCalendarCandidate(watch, screened);
   if (!candidate) {
     if (watch.reportEverySearch) {
