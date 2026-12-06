@@ -47,6 +47,15 @@ export interface AlertEmailFields {
   // than no preview. The line exists because an unmarked fake $299 deal in
   // your own inbox is indistinguishable from a real alert.
   preview?: boolean;
+  // Option B, chosen 2026-12-06. Per LEG, not per itinerary: legs routinely
+  // differ, and one itinerary-level "1 stop" would misstate an outbound
+  // nonstop with a two-stop return. Undefined means "we do not know" -- a
+  // screening report has no itinerary at all -- and renders nothing rather
+  // than claiming zero.
+  outboundStops?: number;
+  outboundLayovers?: { code: string; minutes: number }[];
+  returnStops?: number;
+  returnLayovers?: { code: string; minutes: number }[];
 }
 
 function escapeAttr(str: string): string {
@@ -143,6 +152,24 @@ function renderLegTimes(fromCode: string, toCode: string, departureTime: string 
   return `🛫 ${fromCode} ${takeoff ?? "&mdash;"}<br>🛬 ${toCode} ${landing ?? "&mdash;"}`;
 }
 
+/**
+ * "Nonstop", "1 stop &middot; YXE", "2 stops &middot; YYC, YUL" -- or "" when
+ * the itinerary is unknown.
+ *
+ * Undefined stops is NOT zero stops. A calendar screening report has no
+ * itinerary at all, and rendering "Nonstop" there would be an invention.
+ *
+ * Layovers can be shorter than the stop count if SerpApi ever omits one, so
+ * the count leads and the airports only qualify it.
+ */
+function renderStops(stops: number | undefined, layovers: { code: string; minutes: number }[] | undefined): string {
+  if (stops === undefined) return "";
+  if (stops === 0) return "Nonstop";
+  const where = (layovers ?? []).map((l) => l.code).filter(Boolean).join(", ");
+  const label = `${stops} stop${stops === 1 ? "" : "s"}`;
+  return where ? `${label} &middot; ${where}` : label;
+}
+
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
   const {
     jobLabel,
@@ -165,6 +192,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     ref,
     searchWindowTripDays,
     preview,
+    outboundStops,
+    outboundLayovers,
+    returnStops,
+    returnLayovers,
   } = fields;
 
   // Built from structured fields only -- never from `note`. Inlining the note
@@ -212,13 +243,18 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // every email shipped with it, which the cross-contamination smoke test
   // caught by finding another watch's airport code in a client's email.
 
+  const departStops = renderStops(outboundStops, outboundLayovers);
+  const returnStops_ = renderStops(returnStops, returnLayovers);
+
+  const hasStopsRow = Boolean(departStops || returnStops_);
+
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
   const legTimesRow =
     departLegTimes || returnLegTimes
       ? `<tr>
-          <td style="padding:6px 16px 14px 0; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top;">${departLegTimes}</td>
-          <td style="padding:6px 0 14px 16px; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top; border-left:1px solid ${C.rule};">${returnLegTimes}</td>
+          <td style="padding:6px 16px ${hasStopsRow ? 2 : 14}px 0; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top;">${departLegTimes}</td>
+          <td style="padding:6px 0 ${hasStopsRow ? 2 : 14}px 16px; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top; border-left:1px solid ${C.rule};">${returnLegTimes}</td>
         </tr>`
       : "";
 
@@ -395,6 +431,14 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
                 </td>
               </tr>
               ${legTimesRow}
+              ${
+                departStops || returnStops_
+                  ? `<tr>
+          <td style="padding:0 16px 14px 0; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${C.mintInk}; vertical-align:top;">${departStops}</td>
+          <td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${C.mintInk}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_}</td>
+        </tr>`
+                  : ""
+              }
             </table>
           </td>
         </tr>

@@ -54,6 +54,47 @@ const activeOf = (id: string) =>
   (db.sqlite.prepare("SELECT active, recipient_email FROM watches WHERE id = ?").get(id) as
     { active: number; recipient_email: string | null });
 
+// `stops` was parsed from SerpApi and silently discarded for months because
+// nothing downstream asserted on it. This is the test that would have caught
+// that, and it runs through the real runner rather than the renderer.
+describe("E2E · a deal email says whether the flight is direct", () => {
+  const connecting = (price: number) => ({
+    best_flights: [{
+      price,
+      total_duration: 750,
+      layovers: [{ id: "YXE", duration: 415, name: "Saskatoon International Airport" }],
+      flights: [
+        { flight_number: "AC 1", departure_airport: { time: "2027-03-01 08:00" }, arrival_airport: { time: "2027-03-01 12:00" } },
+        { flight_number: "AC 2", departure_airport: { time: "2027-03-01 19:00" }, arrival_airport: { time: "2027-03-01 23:30" } },
+      ],
+    }],
+    price_insights: { price_level: "low" },
+  });
+
+  it("names the connection airport in a delivered alert", async () => {
+    insertWatch(db, { id: "w-stop", recipient_email: RECIPIENT, unsubscribe_token: TOKEN_A, max_price_cad: 900, ...fixedDates });
+    const net = stubNetwork({ flights: () => connecting(400) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchesTick(env as never);
+
+    const mail = (net.emails as { html: string }[])[0];
+    expect(mail.html).toContain("1 stop &middot; YXE");
+    expect(mail.html).not.toContain("Nonstop");
+  });
+
+  it("says Nonstop when the itinerary has a single segment", async () => {
+    insertWatch(db, { id: "w-direct", recipient_email: RECIPIENT, unsubscribe_token: TOKEN_A, max_price_cad: 900, ...fixedDates });
+    const net = stubNetwork({ flights: () => flights(400) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchesTick(env as never);
+
+    const mail = (net.emails as { html: string }[])[0];
+    expect(mail.html).toContain("Nonstop");
+  });
+});
+
 describe("E2E · unsubscribing actually stops the mail", () => {
   it("mails the recipient, then never again once they unsubscribe", async () => {
     insertWatch(db, { id: "w-a", recipient_email: RECIPIENT, unsubscribe_token: TOKEN_A, max_price_cad: 900, ...fixedDates });

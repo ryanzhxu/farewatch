@@ -1,0 +1,368 @@
+{
+  "_source": "Real SerpApi google_flights response, YVR->YYZ 2027-01-14 / 2027-01-24, captured 2026-12-06.",
+  "_note": "Trimmed to fields we parse. NOTE: 'layovers' is ABSENT on nonstop groups, not an empty array.",
+  "best_flights": [
+    {
+      "price": 403,
+      "total_duration": 275,
+      "type": "Round trip",
+      "departure_token": "WyJDalJJWH-trimmed",
+      "flights": [
+        {
+          "flight_number": "F8 612",
+          "airline": "Flair Airlines",
+          "duration": 275,
+          "overnight": true,
+          "departure_airport": {
+            "id": "YVR",
+            "time": "2027-01-14 01:15"
+          },
+          "arrival_airport": {
+            "id": "YYZ",
+            "time": "2027-01-14 07:50"
+          }
+        }
+      ]
+    },
+    {
+      "price": 441,
+      "total_duration": 750,
+      "type": "Round trip",
+      "layovers": [
+        {
+          "duration": 415,
+          "name": "Saskatoon International Airport",
+          "id": "YXE"
+        }
+      ],
+      "departure_token": "WyJDalJJWH-trimmed",
+      "flights": [
+        {
+          "flight_number": "WS 600",
+          "airline": "WestJet",
+          "duration": 125,
+          "overnight": null,
+          "departure_airport": {
+            "id": "YVR",
+            "time": "2027-01-14 21:00"
+          },
+          "arrival_airport": {
+            "id": "YXE",
+            "time": "2027-01-15 00:05"
+          }
+        },
+        {
+          "flight_number": "WS 572",
+          "airline": "WestJet",
+          "duration": 210,
+          "overnight": null,
+          "departure_airport": {
+            "id": "YXE",
+            "time": "2027-01-15 07:00"
+          },
+          "arrival_airport": {
+            "id": "YYZ",
+            "time": "2027-01-15 11:30"
+          }
+        }
+      ]
+    },
+    {
+      "price": 458,
+      "total_duration": 365,
+      "type": "Round trip",
+      "layovers": [
+        {
+          "duration": 40,
+          "name": "Calgary International Airport",
+          "id": "YYC"
+        }
+      ],
+      "departure_token": "WyJDalJJWH-trimmed",
+      "flights": [
+        {
+          "flight_number": "WS 102",
+          "airline": "WestJet",
+          "duration": 90,
+          "overnight": null,
+          "departure_airport": {
+            "id": "YVR",
+            "time": "2027-01-14 05:00"
+          },
+          "arrival_airport": {
+            "id": "YYC",
+            "time": "2027-01-14 07:30"
+          }
+        },
+        {
+          "flight_number": "WS 636",
+          "airline": "WestJet",
+          "duration": 235,
+          "overnight": null,
+          "departure_airport": {
+            "id": "YYC",
+            "time": "2027-01-14 08:10"
+          },
+          "arrival_airport": {
+            "id": "YYZ",
+            "time": "2027-01-14 13:05"
+          }
+        }
+      ]
+    }
+  ],
+  "price_insights": {
+    "lowest_price": 403,
+    "price_level": "typical",
+    "typical_price_range": [
+      160,
+      405
+    ],
+    "price_history": [
+      [
+        1791356400,
+        329
+      ],
+      [
+        1791442800,
+        329
+      ],
+      [
+        1791529200,
+        329
+      ],
+      [
+        1791615600,
+        329
+      ],
+      [
+        1791702000,
+        378
+      ],
+      [
+        1791788400,
+        378
+      ],
+      [
+        1791874800,
+        378
+      ],
+      [
+        1791961200,
+        378
+      ],
+      [
+        1792047600,
+        361
+      ],
+      [
+        1792134000,
+        329
+      ],
+      [
+        1792220400,
+        329
+      ],
+      [
+        1792306800,
+        329
+      ],
+      [
+        1792393200,
+        329
+      ],
+      [
+        1792479600,
+        371
+      ],
+      [
+        1792566000,
+        371
+      ],
+      [
+        1792652400,
+        371
+      ],
+      [
+        1792738800,
+        335
+      ],
+      [
+        1792825200,
+        335
+      ],
+      [
+        1792911600,
+        351
+      ],
+      [
+        1792998000,
+        359
+      ],
+      [
+        1793084400,
+        362
+      ],
+      [
+        1793170800,
+        362
+      ],
+      [
+        1793257200,
+        347
+      ],
+      [
+        1793343600,
+        317
+      ],
+      [
+        1793430000,
+        317
+      ],
+      [
+        1793516400,
+        317
+      ],
+      [
+        1793602800,
+        336
+      ],
+      [
+        1793689200,
+        363
+      ],
+      [
+        1793775600,
+        363
+      ],
+      [
+        1793862000,
+        363
+      ],
+      [
+        1793948400,
+        363
+      ],
+      [
+        1794034800,
+        363
+      ],
+      [
+        1794121200,
+        363
+      ],
+      [
+        1794207600,
+        317
+      ],
+      [
+        1794294000,
+        360
+      ],
+      [
+        1794380400,
+        360
+      ],
+      [
+        1794466800,
+        360
+      ],
+      [
+        1794553200,
+        366
+      ],
+      [
+        1794639600,
+        366
+      ],
+      [
+        1794726000,
+        366
+      ],
+      [
+        1794812400,
+        373
+      ],
+      [
+        1794898800,
+        373
+      ],
+      [
+        1794985200,
+        347
+      ],
+      [
+        1795071600,
+        347
+      ],
+      [
+        1795158000,
+        336
+      ],
+      [
+        1795244400,
+        336
+      ],
+      [
+        1795330800,
+        336
+      ],
+      [
+        1795417200,
+        277
+      ],
+      [
+        1795503600,
+        263
+      ],
+      [
+        1795590000,
+        263
+      ],
+      [
+        1795676400,
+        263
+      ],
+      [
+        1795762800,
+        277
+      ],
+      [
+        1795849200,
+        287
+      ],
+      [
+        1795935600,
+        287
+      ],
+      [
+        1796022000,
+        287
+      ],
+      [
+        1796108400,
+        324
+      ],
+      [
+        1796194800,
+        366
+      ],
+      [
+        1796281200,
+        367
+      ],
+      [
+        1796367600,
+        380
+      ],
+      [
+        1796454000,
+        381
+      ],
+      [
+        1796540400,
+        403
+      ]
+    ]
+  }
+}
