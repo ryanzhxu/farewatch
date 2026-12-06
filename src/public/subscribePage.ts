@@ -87,7 +87,7 @@ export function renderSubscribePage(): string {
   <h1>Get told when your flight gets cheap.</h1>
   <p class="lede">We watch one route for you and email <strong>only</strong> when the fare drops. No digest, no newsletter.</p>
 
-  <form id="f" onsubmit="return false;">
+  <form id="f">
     <label>Your name<input type="text" id="who" placeholder="Ruther Chen"></label>
     <label>Email<input type="email" id="email" placeholder="you@example.com"></label>
 
@@ -115,12 +115,67 @@ export function renderSubscribePage(): string {
       <p class="up">Want more destinations, or more trip lengths? → Plus (coming soon)</p>
     </div>
 
+    <p id="formMsg" style="display:none; margin:0 0 10px; padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.5;"></p>
     <button class="cta" id="cta" type="submit">Request this watch</button>
     <p class="fine">Ryan reviews every request by hand before a watch starts, so approval is not instant. You'll get an email either way.</p>
   </form>
 </div>
 
 <script>
+// Derived from the "trip length give or take" controls: the earliest return
+// is the earliest departure plus the shortest trip, the latest return is the
+// latest departure plus the longest.
+function returnWindow(d1, d2, len, flex) {
+  const shift = (iso, days) => {
+    const d = new Date(iso + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  return [shift(d1, Math.max(1, len - flex)), shift(d2, len + flex)];
+}
+
+function showFormMessage(text, ok) {
+  const el = document.getElementById("formMsg");
+  el.textContent = text;
+  el.style.display = "block";
+  el.style.background = ok ? "#DFF3EC" : "#FBEEDC";
+  el.style.color = ok ? "#097050" : "#9A5B00";
+}
+
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const cta = document.getElementById("cta");
+  const val = (id) => document.getElementById(id).value.trim();
+  const code = (id) => (document.getElementById(id).dataset.code || "").toUpperCase();
+
+  const len = Number(val("len")) || 0;
+  const flex = Number(val("flex")) || 0;
+  const [returnStart, returnEnd] = returnWindow(val("d1"), val("d2"), len, flex);
+
+  cta.disabled = true;
+  try {
+    const res = await fetch("/admin/api/requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: val("who"), email: val("email"),
+        origin: code("from"), destinations: [code("to")],
+        departStart: val("d1"), departEnd: val("d2"),
+        returnStart, returnEnd,
+        maxPriceCad: Number(val("cap")),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { showFormMessage(data.error || "Something went wrong. Please try again.", false); return; }
+    showFormMessage("Thanks \u2014 your request is in the queue. You'll get an email either way.", true);
+    document.getElementById("f").reset();
+  } catch {
+    showFormMessage("Could not reach the server. Please try again.", false);
+  } finally {
+    cta.disabled = false;
+  }
+});
+
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const MAX_WINDOW_DAYS = 180;   // measured against the live engine 2026-12-03
 

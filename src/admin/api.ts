@@ -6,7 +6,7 @@ import { sweepCallCost } from "../jobs/calendarPlan";
 import { CALENDAR_SCREENING_ENABLED } from "../config";
 import { listAllWatches, createWatch, updateWatch, setWatchActive, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
-import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep } from "../lib/requests";
+import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest } from "../lib/requests";
 import { CALLS_PER_TICK } from "../config";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -54,6 +54,40 @@ function parseWatchInput(body: any): WatchInput | string {
 // feature -- the picker only ever shows a handful.
 const AIRPORT_RESULT_CAP = 10;
 
+/**
+ * Rejects anything that could not become a watch.
+ *
+ * Without this the queue fills with rows that fail only at approval time,
+ * when the reviewer has already decided to say yes -- the worst moment to
+ * discover the data is unusable.
+ */
+function validateRequestInput(v: Record<string, unknown> | null): string | null {
+  if (!v) return "malformed body";
+  const str = (k: string) => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
+  const code = /^[A-Za-z]{3}$/;
+
+  if (!str("name")) return "name is required";
+  // Deliberately loose: one @ with something either side. Anything stricter
+  // rejects valid addresses, and the real test is whether mail arrives.
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str("email"))) return "a valid email is required";
+  if (!code.test(str("origin"))) return "origin must be an airport code";
+
+  const dests = Array.isArray(v.destinations) ? (v.destinations as unknown[]) : [];
+  if (dests.length === 0) return "at least one destination is required";
+  if (!dests.every((d) => typeof d === "string" && code.test(d))) return "destinations must be airport codes";
+
+  const dates = ["departStart", "departEnd", "returnStart", "returnEnd"] as const;
+  for (const k of dates) if (!/^\d{4}-\d{2}-\d{2}$/.test(str(k))) return `${k} must be a date`;
+  if (str("departEnd") < str("departStart")) return "the departure window ends before it starts";
+  if (str("returnEnd") < str("returnStart")) return "the return window ends before it starts";
+  if (str("returnStart") < str("departStart")) return "the return window starts before departure";
+
+  const cap = Number(v.maxPriceCad);
+  if (!Number.isFinite(cap) || cap <= 0) return "a price cap above zero is required";
+
+  return null;
+}
+
 export async function handleAdminApi(request: Request, env: Env, path: string): Promise<Response | null> {
   // Airport type-ahead for the origin/destination pickers. Reads a bundled
   // dataset (src/lib/airportData.ts), so it touches neither D1 nor SerpApi and
@@ -82,6 +116,18 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
         pendingTotal: requests.reduce((sum, r) => sum + r.callsPerSweep, 0),
       },
     });
+  }
+
+  // Where the subscribe form posts. Deliberately under /admin for now: a
+  // public route here would start collecting strangers' names, emails and
+  // travel dates before a privacy policy exists, which is the one thing the
+  // public page is waiting on.
+  if (path === "/admin/api/requests" && request.method === "POST") {
+    const input = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const problem = validateRequestInput(input);
+    if (problem) return jsonResponse({ error: problem }, 400);
+    const id = await createRequest(env, input as never);
+    return jsonResponse({ id });
   }
 
   if (path.startsWith("/admin/api/requests/") && request.method === "POST") {

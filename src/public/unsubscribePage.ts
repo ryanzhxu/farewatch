@@ -67,8 +67,7 @@ export function renderUnsubscribeConfirm(
   <div class="meta">${escapeHtml(watch.name)}</div>
   <form method="POST" action="/u/${encodeURIComponent(token)}">
     <button type="submit">Yes, stop watching</button>
-  </form>
-  <p class="fine">Opening this link changed nothing.</p>`
+  </form>`
   );
 }
 
