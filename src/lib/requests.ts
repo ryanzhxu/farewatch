@@ -1,0 +1,176 @@
+import type { Env } from "../env";
+import { CALENDAR_SCREENING_ENABLED } from "../config";
+import { createWatch, listAllWatches, setWatchActive, type WatchInput } from "./watches";
+import { simplePoolSize, buildWeekendPool, type NormalizedWatch } from "../jobs/watchPool";
+import { sweepCallCost } from "../jobs/calendarPlan";
+
+/**
+ * An incoming ask from the public subscribe page, before anyone has agreed to
+ * spend budget on it.
+ *
+ * Kept in its own table rather than as an inactive watch, for two reasons: an
+ * unapproved ask can then never cost a SerpApi call by accident, and a
+ * rejection leaves a record instead of a disabled watch row nobody can
+ * explain later.
+ */
+export interface RequestInput {
+  name: string;
+  email: string;
+  origin: string;
+  destinations: string[];
+  departStart: string;
+  departEnd: string;
+  returnStart: string;
+  returnEnd: string;
+  maxPriceCad: number;
+}
+
+export interface PendingRequest extends RequestInput {
+  id: string;
+  status: string;
+  createdAt: string;
+  /** What approving this would add to every sweep. The reviewer's whole decision. */
+  callsPerSweep: number;
+}
+
+/**
+ * A request has no pool type and no Saturday rule -- the public form does not
+ * offer them -- so it costs what a plain watch of that shape would cost.
+ */
+function asNormalized(r: RequestInput & { id: string }): NormalizedWatch {
+  return {
+    id: r.id,
+    origin: r.origin,
+    cities: r.destinations.map((code) => ({ code, nearby: false })),
+    departStart: r.departStart,
+    departEnd: r.departEnd,
+    returnStart: r.returnStart,
+    returnEnd: r.returnEnd,
+    maxPriceCad: r.maxPriceCad,
+    requireSaturdayArrival: false,
+    medianThresholdPct: null,
+    poolType: null,
+    reportEverySearch: false,
+  };
+}
+
+// Same rule the runner uses, so a quote cannot drift from what a sweep
+// actually spends: weekend pools are built to be counted, simple pools are
+// the ones that explode and get counted arithmetically.
+const poolSizeFor = (w: NormalizedWatch) =>
+  w.poolType === null ? simplePoolSize(w) : buildWeekendPool(w, new Date()).length;
+
+export const callsPerSweepFor = (w: NormalizedWatch): number =>
+  sweepCallCost(w, CALENDAR_SCREENING_ENABLED, poolSizeFor);
+
+export async function createRequest(env: Env, input: RequestInput): Promise<string> {
+  const id = crypto.randomUUID();
+  await env.DB.prepare(
+    `INSERT INTO requests (id, name, email, origin, destinations, depart_start, depart_end,
+       return_start, return_end, max_price_cad, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+  )
+    .bind(
+      id,
+      input.name,
+      input.email,
+      input.origin,
+      JSON.stringify(input.destinations.map((code) => ({ code, nearby: false }))),
+      input.departStart,
+      input.departEnd,
+      input.returnStart,
+      input.returnEnd,
+      input.maxPriceCad,
+      new Date().toISOString()
+    )
+    .run();
+  return id;
+}
+
+export async function pendingRequests(env: Env): Promise<PendingRequest[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM requests WHERE status = 'pending' ORDER BY created_at ASC`
+  ).all<Record<string, string | number>>();
+
+  return (results ?? []).map((r) => {
+    const input: RequestInput & { id: string } = {
+      id: String(r.id),
+      name: String(r.name),
+      email: String(r.email),
+      origin: String(r.origin),
+      destinations: (JSON.parse(String(r.destinations)) as { code: string }[]).map((d) => d.code),
+      departStart: String(r.depart_start),
+      departEnd: String(r.depart_end),
+      returnStart: String(r.return_start),
+      returnEnd: String(r.return_end),
+      maxPriceCad: Number(r.max_price_cad),
+    };
+    return {
+      ...input,
+      status: String(r.status),
+      createdAt: String(r.created_at),
+      callsPerSweep: callsPerSweepFor(asNormalized(input)),
+    };
+  });
+}
+
+/**
+ * Turns an approved ask into a real watch addressed to the person who asked.
+ *
+ * Throws on a request that is not pending. Approving twice would silently
+ * create a second watch and double the budget that request costs, with
+ * nothing in the UI to show why the number moved.
+ */
+export async function approveRequest(env: Env, id: string): Promise<string> {
+  const [req] = (await pendingRequests(env)).filter((r) => r.id === id);
+  if (!req) throw new Error(`request ${id} is not pending`);
+
+  const input: WatchInput = {
+    name: `${req.name} (${req.email})`,
+    origin: req.origin,
+    destinationType: "cities",
+    destinations: req.destinations,
+    departStart: req.departStart,
+    departEnd: req.departEnd,
+    returnStart: req.returnStart,
+    returnEnd: req.returnEnd,
+    maxPriceCad: req.maxPriceCad,
+    recipientEmail: req.email,
+    priorityWeight: 1,
+  };
+  const watchId = await createWatch(env, input);
+  // createWatch inserts active = 0. Approval is a terminal action in the
+  // queue design, so it has to activate too -- otherwise "Approve" quietly
+  // produces a paused watch and the requester is never told anything,
+  // which is the worst of both outcomes. This is also the moment the budget
+  // the capacity bar warns about is actually committed.
+  await setWatchActive(env, watchId, true);
+
+  await env.DB.prepare(
+    `UPDATE requests SET status = 'approved', watch_id = ?, decided_at = ? WHERE id = ?`
+  )
+    .bind(watchId, new Date().toISOString(), id)
+    .run();
+
+  return watchId;
+}
+
+/** Keeps the row. The queue is an audit trail, not a spool that forgets. */
+export async function rejectRequest(env: Env, id: string): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE requests SET status = 'rejected', decided_at = ? WHERE id = ? AND status = 'pending'`
+  )
+    .bind(new Date().toISOString(), id)
+    .run();
+}
+
+/**
+ * What the ACTIVE watches already commit per sweep -- the filled part of the
+ * capacity bar. Inactive watches are excluded because a paused watch spends
+ * nothing, and showing it as committed would make the budget look fuller than
+ * it is and cause a reviewer to reject something they could afford.
+ */
+export async function committedCallsPerSweep(env: Env): Promise<number> {
+  const watches = await listAllWatches(env);
+  return watches.filter((w) => w.active).reduce((sum, w) => sum + callsPerSweepFor(w), 0);
+}
