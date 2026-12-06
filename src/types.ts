@@ -13,6 +13,17 @@ export interface FlightOffer {
   departureTime?: string;
   arrivalTime?: string;
   stops?: number;
+  // One entry per connection, in order. VERIFIED against a real capture
+  // (test/fixtures/serpapi-google-flights.json): SerpApi omits the `layovers`
+  // key entirely on a nonstop rather than sending an empty array, and
+  // layovers.length always equals stops. Normalised to [] here so callers
+  // never have to know that.
+  layovers?: { code: string; minutes: number }[];
+  // Whole-itinerary elapsed time in minutes. Stop COUNT alone is not enough:
+  // the capture has a 4h35 nonstop and a 12h30 one-stop on the same route and
+  // day. We cannot compute this ourselves -- leg times are local clock times
+  // and airportData carries no timezone.
+  totalMinutes?: number;
   // Lets a round-trip outbound offer be resolved into its return-leg options
   // via a second SerpApi call (searchSerpApiReturnLeg) -- see docs there.
   departureToken?: string;

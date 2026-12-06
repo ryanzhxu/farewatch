@@ -183,6 +183,14 @@ async function evaluateForWatch(
     arrivalTime: cheapest.arrivalTime,
     returnDepartureTime: hasReturnLegData ? finalOffer.departureTime : undefined,
     returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
+    // Per leg, from the call that actually describes that leg: the first
+    // search returns outbound options only, the departure_token follow-up
+    // returns the return leg. Without the second call the return is genuinely
+    // unknown, and undefined renders nothing rather than claiming nonstop.
+    outboundStops: cheapest.stops,
+    outboundLayovers: cheapest.layovers,
+    returnStops: hasReturnLegData ? finalOffer.stops : undefined,
+    returnLayovers: hasReturnLegData ? finalOffer.layovers : undefined,
     screenedByCalendar,
   }, "client");
 }
