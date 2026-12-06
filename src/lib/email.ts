@@ -10,7 +10,6 @@ export interface AlertEmailFields {
   dateIn: string;
   price?: number;
   isDeal: boolean;
-  dealPct?: number;
   medianPrice?: number;
   note?: string;
   // Outbound leg's actual clock times, e.g. "2026-12-19 10:35".
@@ -217,7 +216,6 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     dateIn,
     price,
     isDeal,
-    dealPct,
     medianPrice,
     note,
     departureTime,
@@ -296,13 +294,6 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         </tr>`
       : "";
 
-  const badge =
-    isDeal && dealPct !== undefined
-      ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>
-           <td style="background-color:${C.accent}; border-radius:999px; padding:5px 12px; font-family:${FONT}; font-size:11px; font-weight:bold; letter-spacing:0.4px; color:${C.onAccent};">${dealPct}% OFF USUAL</td>
-         </tr></table>`
-      : "";
-
   const prose = note
     ? note
     : isDeal
@@ -324,7 +315,6 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
                   <span style="font-family:${FONT}; font-size:34px; color:${C.ink}; font-weight:bold; letter-spacing:-0.5px;">$${price}</span>
                   <span style="font-family:${FONT}; font-size:13px; color:${C.muted};">&nbsp;CAD</span>
                 </td>
-                <td align="right" style="vertical-align:middle;">${badge}</td>
               </tr>
             </table>
           </td>

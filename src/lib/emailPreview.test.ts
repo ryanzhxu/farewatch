@@ -3,12 +3,9 @@ import { PREVIEW_EMAILS } from "./emailPreview";
 import { renderAlertEmail } from "./email";
 
 // The preview endpoint used to send ONE fabricated deal that always carried a
-// "38% OFF USUAL" badge. Two problems: production only produces that badge
-// when the watch has a median threshold AND enough price history, so the
-// preview showed a layout many real emails never use; and the three status
-// shapes -- price found, no flights, nothing near the cap -- were unreachable
-// from it entirely. Previewing a format that production does not send is
-// worse than not previewing at all.
+// "38% OFF USUAL" badge that production almost never produced. The badge was
+// removed outright on 2026-12-06; this set now exists to cover the five
+// shapes the runner can actually send.
 describe("PREVIEW_EMAILS", () => {
   const render = () => PREVIEW_EMAILS.map((p) => ({ ...p, ...renderAlertEmail(p.fields) }));
 
@@ -22,10 +19,14 @@ describe("PREVIEW_EMAILS", () => {
     ]);
   });
 
-  it("includes a deal both with and without the discount badge", () => {
-    const withBadge = render().filter((r) => r.html.includes("OFF USUAL"));
-    expect(withBadge).toHaveLength(1);
-    expect(withBadge[0].label).toBe("deal, median known");
+  // With the badge gone, what still separates the two deal previews is the
+  // PROSE: a watch with a median can say what the route usually costs, one
+  // without it cannot. That difference is the reason both are still sent.
+  it("includes a deal that names the usual price and one that cannot", () => {
+    const deals = render().filter((r) => r.label.startsWith("deal"));
+    expect(deals).toHaveLength(2);
+    expect(deals.some((r) => r.html.includes("the usual ~$689"))).toBe(true);
+    expect(deals.some((r) => r.html.includes("anything this route normally runs"))).toBe(true);
   });
 
   it("produces each of the three subject forms", () => {

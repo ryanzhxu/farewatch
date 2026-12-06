@@ -61,7 +61,7 @@ export const PREVIEW_EMAILS: PreviewEmail[] = [
   {
     // watchRunner.ts deal alert, median !== null -- badge and CTA.
     label: "deal, median known",
-    fields: { ...route, ...footer, ...legTimes, ...NONSTOP, price: 412, isDeal: true, dealPct: 40, medianPrice: 689 },
+    fields: { ...route, ...footer, ...legTimes, ...NONSTOP, price: 412, isDeal: true, medianPrice: 689 },
   },
   {
     // Same alert for a watch with no medianThresholdPct: capped on price
