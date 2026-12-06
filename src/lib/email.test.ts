@@ -248,3 +248,31 @@ describe("W2 two-tone wordmark", () => {
     expect(masthead).not.toContain("border-radius:6px");
   });
 });
+
+describe("client/search reference in the footer", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-26", dateIn: "2027-01-11", price: 495, isDeal: true,
+  };
+
+  it("renders the reference when one is supplied", () => {
+    const { html } = renderAlertEmail({ ...base, ref: "FW-7F3A-21B4" });
+    expect(html).toContain("FW-7F3A-21B4");
+  });
+
+  it("puts it in the footer, after the message", () => {
+    const { html } = renderAlertEmail({ ...base, ref: "FW-7F3A-21B4" });
+    expect(html.indexOf("FW-7F3A-21B4")).toBeGreaterThan(html.indexOf("Farewatch watches this route"));
+  });
+
+  it("omits the footer row entirely when there is neither ref nor unsubscribe link", () => {
+    // hkgWatch and cxWatch mail the owner and have no watch row at all.
+    const { html } = renderAlertEmail(base);
+    expect(html).not.toContain("FW-");
+  });
+
+  it("escapes a crafted ref rather than letting it into the markup", () => {
+    const { html } = renderAlertEmail({ ...base, ref: "<script>x</script>" });
+    expect(html).not.toContain("<script>x</script>");
+  });
+});

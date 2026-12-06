@@ -64,7 +64,11 @@ export function renderAdminPage(): string {
      stop the click from bubbling -- see stopPropagation in the handlers. */
   .card .bottom button { cursor: pointer; }
   .who { font-size: 17px; font-weight: 700; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .whoSub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  /* The reference is the quietest thing on the card: bottom, right, faint,
+     monospaced, below a hairline. Present when wanted, never read first. */
+  .refbar { display: flex; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); }
+  .ref { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+         font-size: 10px; letter-spacing: .3px; color: #9AA8B8; }
   .card .top { display: flex; align-items: center; gap: 8px; }
   .route { font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
   .arrow { color: var(--muted); font-size: 13px; }
@@ -305,7 +309,6 @@ function renderCards(rows) {
       <div class="top">
         <div style="min-width:0; flex:1;">
           <div class="who">\${esc(w.recipientEmail || "You")}</div>
-          <div class="whoSub">\${esc(w.name)}</div>
         </div>
         <span class="cap">$\${w.maxPriceCad}</span>
       </div>
@@ -321,6 +324,9 @@ function renderCards(rows) {
         <button onclick="stop(event); runNow('\${w.id}')">Run now</button>
         <button class="danger" onclick="stop(event); deleteWatchRow('\${w.id}')">Delete</button>
       </div>
+      \${w.clientRef && w.searchRef
+        ? \`<div class="refbar"><span class="ref">C·\${esc(w.clientRef)} / S·\${esc(w.searchRef)}</span></div>\`
+        : ""}
     </div>\`).join("");
 }
 
