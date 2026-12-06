@@ -7,6 +7,10 @@ import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, unsubscribeByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
+
+// Hostnames that ARE the admin surface. The old name stays listed so links
+// and bookmarks created before the rename keep resolving.
+const ADMIN_HOSTS = ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev"];
 import { checkBasicAuth } from "./admin/auth";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
@@ -56,11 +60,13 @@ export default {
       });
     }
 
-    // On the farewatcher.ryanxu.dev custom domain, every path is implicitly under
+    // On either custom domain, every path is implicitly under
     // /admin (the domain IS the admin surface) -- normalize so "/" means the
     // page and "/api/watches" means "/admin/api/watches", reusing the same
     // path-matching logic as the workers.dev/admin route.
-    const isAdminHost = url.hostname === "farewatcher.ryanxu.dev";
+    // Both hostnames during and after the rename: farewatcher.ryanxu.dev is
+    // still in bookmarks and in the footer of every alert already delivered.
+    const isAdminHost = ADMIN_HOSTS.includes(url.hostname);
     const adminPath =
       isAdminHost && !url.pathname.startsWith("/admin") ? `/admin${url.pathname === "/" ? "" : url.pathname}` : url.pathname;
 
