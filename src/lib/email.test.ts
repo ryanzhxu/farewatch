@@ -144,7 +144,8 @@ describe("renderAlertEmail", () => {
         ...base, outboundStops: 2,
         outboundLayovers: [{ code: "YYC", minutes: 40 }, { code: "YUL", minutes: 95 }],
       });
-      expect(html).toContain("2 stops &middot; YYC, YUL");
+      // Durations joined each connection as of the L2 design.
+      expect(html).toContain("2 stops &middot; YYC 40m, YUL 1h35");
     });
 
     it("describes each leg independently", () => {
@@ -173,6 +174,72 @@ describe("renderAlertEmail", () => {
     it("still shows the stops line when a connection has no named airport", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [] });
       expect(html).toContain("1 stop");
+    });
+  });
+
+  // L2, chosen 2026-12-06: the duration in the text, and COLOUR alone marking
+  // a connection as tight or long. The tradeoff was raised and accepted --
+  // colour does not survive a plain-text part or a colour-blind reader, so
+  // this degrades to "duration only" rather than to nothing.
+  describe("layover duration", () => {
+    const base = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2026-12-21", dateIn: "2027-01-08", price: 412, isDeal: true as const,
+      departureTime: "2026-12-21 06:05", arrivalTime: "2026-12-21 14:20",
+    };
+    const TIGHT = "#9A5B00";
+    const NORMAL = "#097050";
+
+    it("shows minutes under an hour", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 40 }] });
+      expect(html).toContain("1 stop &middot; YYC 40m");
+    });
+
+    it("shows hours and minutes over an hour", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }] });
+      expect(html).toContain("1 stop &middot; YXE 6h55");
+    });
+
+    it("drops a zero minute remainder rather than writing 2h00", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 120 }] });
+      expect(html).toContain("1 stop &middot; YYC 2h");
+      expect(html).not.toContain("2h00");
+    });
+
+    it("colours a sub-hour connection as tight", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 40 }] });
+      expect(html).toMatch(new RegExp(`color:${TIGHT}[^>]*>\\s*1 stop &middot; YYC 40m`));
+    });
+
+    it("colours a four-hour-plus connection as long", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }] });
+      expect(html).toMatch(new RegExp(`color:${TIGHT}[^>]*>\\s*1 stop &middot; YXE 6h55`));
+    });
+
+    it("leaves a comfortable connection in the normal colour", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 130 }] });
+      expect(html).toMatch(new RegExp(`color:${NORMAL}[^>]*>\\s*1 stop &middot; YYC 2h10`));
+    });
+
+    // The worst connection decides the colour: a 40m scramble is still a
+    // scramble even if the other sit is comfortable.
+    it("flags the leg when any one connection is tight", () => {
+      const { html } = renderAlertEmail({
+        ...base, outboundStops: 2,
+        outboundLayovers: [{ code: "YYC", minutes: 35 }, { code: "YWG", minutes: 120 }],
+      });
+      expect(html).toContain("2 stops &middot; YYC 35m, YWG 2h");
+      expect(html).toContain(TIGHT);
+    });
+
+    it("still renders when a layover has no duration", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 0 }] });
+      expect(html).toContain("1 stop &middot; YYC");
+    });
+
+    it("keeps Nonstop in the normal colour", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 0, outboundLayovers: [] });
+      expect(html).toMatch(new RegExp(`color:${NORMAL}[^>]*>\\s*Nonstop`));
     });
   });
 
