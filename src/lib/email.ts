@@ -41,6 +41,12 @@ export interface AlertEmailFields {
   // client saw "DEPART Sat, Dec 26 / RETURN Thu, Jun 24" above a note reading
   // "for a 14-day trip", and the email contradicted itself.
   searchWindowTripDays?: number;
+  // Fabricated sample from /run/test-email. Adds one footer line and changes
+  // nothing else, so the preview exercises the real format rather than a
+  // special one -- a preview of a layout production does not send is worse
+  // than no preview. The line exists because an unmarked fake $299 deal in
+  // your own inbox is indistinguishable from a real alert.
+  preview?: boolean;
 }
 
 function escapeAttr(str: string): string {
@@ -158,6 +164,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     screenedByCalendar,
     ref,
     searchWindowTripDays,
+    preview,
   } = fields;
 
   // Built from structured fields only -- never from `note`. Inlining the note
@@ -195,6 +202,16 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // would be a false statement about an itinerary nobody chose.
   const dateLabels = searchWindowTripDays !== undefined ? ["EARLIEST", "LATEST"] : ["DEPART", "RETURN"];
 
+  // The headline names cities, matching the subject, with the IATA codes kept
+  // on a second muted line. The codes cannot be dropped: a nearby-city watch
+  // searches several airports that share one city name, so the city alone
+  // cannot say which airport the fare is actually from.
+  //
+  // Both lines are built below, inside the template. Keep rationale like this
+  // OUT of the emitted HTML -- an earlier draft put it in an HTML comment and
+  // every email shipped with it, which the cross-contamination smoke test
+  // caught by finding another watch's airport code in a client's email.
+
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
   const legTimesRow =
@@ -218,7 +235,12 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
       ? `Well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}.`
       : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD &mdash; no alert-worthy deal this time.`;
 
-  const priceBlock = note
+  // Gated on the PRICE, not on `note`. Keying it off the note meant a
+  // screening report put "$900" in the subject and then showed no price
+  // anywhere in the body -- the reader saw a number in their inbox list and
+  // could not find it in the email. A note explains a price; it does not
+  // replace one.
+  const priceBlock = price === undefined
     ? ""
     : `<tr>
           <td style="padding:20px 8px 0 8px; font-family:${FONT};">
@@ -301,6 +323,14 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         </tr>`
     : "";
 
+  const previewRow = preview
+    ? `<tr>
+          <td style="padding:14px 8px 0 8px; font-family:${FONT}; font-size:11px; color:${C.muted}; letter-spacing:0.3px;">
+            Preview &mdash; sample data, not a real fare.
+          </td>
+        </tr>`
+    : "";
+
   const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -331,8 +361,13 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           </td>
         </tr>
         <tr>
-          <td style="padding:0 8px 16px 8px; font-family:${FONT}; color:${C.ink}; font-size:34px; line-height:1.15; font-weight:bold; letter-spacing:-0.6px;">
-            ${origin} <span style="color:${C.muted}; font-weight:normal; font-size:22px;">&rarr;</span> ${destination}
+          <td style="padding:0 8px 4px 8px; font-family:${FONT}; color:${C.ink}; font-size:28px; line-height:1.2; font-weight:bold; letter-spacing:-0.5px;">
+            ${escapeHtml(cityForIata(origin))} <span style="color:${C.muted}; font-weight:normal; font-size:20px;">&rarr;</span> ${escapeHtml(cityForIata(destination))}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:0 8px 16px 8px; font-family:${FONT}; color:${C.muted}; font-size:13px; letter-spacing:1.2px;">
+            ${origin} &rarr; ${destination}
           </td>
         </tr>
         <tr>
@@ -371,6 +406,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           </td>
         </tr>
         ${screenedRow}
+        ${previewRow}
         ${unsubscribeRow}
       </table>
     </td>
