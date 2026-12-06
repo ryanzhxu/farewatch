@@ -29,6 +29,10 @@ export interface AlertEmailFields {
   // the email so a fare can be traced to how it was found -- useful while the
   // flag is new and the two paths run side by side.
   screenedByCalendar?: boolean;
+  // "FW-7F3A-21B4" -- client and search in one string, so a recipient
+  // reporting a problem has a single thing to paste. Cosmetic: it resolves
+  // nothing and authorises nothing.
+  ref?: string;
 }
 
 function escapeAttr(str: string): string {
@@ -113,6 +117,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     rawOffer,
     unsubscribeUrl,
     screenedByCalendar,
+    ref,
   } = fields;
 
   const subject = note
@@ -190,10 +195,22 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
 
   // Only rendered when the caller supplies a link, so owner-facing jobs do not
   // show an Unsubscribe that points nowhere.
-  const unsubscribeRow = unsubscribeUrl
+  // The reference sits on the same line as the unsubscribe link, pushed to
+  // the far right: findable when someone needs to quote it, never read first.
+  const refCell = ref
+    ? `<td align="right" style="font-family:${FONT}; font-size:10px; color:#9AA8B8; letter-spacing:0.4px;">${escapeHtml(ref)}</td>`
+    : "";
+  const unsubscribeRow = unsubscribeUrl || ref
     ? `<tr>
-          <td style="padding:12px 8px 0 8px; font-family:${FONT}; font-size:12px;">
-            <a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>
+          <td style="padding:12px 8px 0 8px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td style="font-family:${FONT}; font-size:12px;">${
+                unsubscribeUrl
+                  ? `<a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>`
+                  : "&nbsp;"
+              }</td>
+              ${refCell}
+            </tr></table>
           </td>
         </tr>`
     : "";
