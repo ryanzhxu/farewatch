@@ -177,7 +177,6 @@ async function evaluateForWatch(
     dateIn: combo.dateIn,
     price: finalOffer.price,
     isDeal: true,
-    dealPct: median !== null ? Math.round(((median - finalOffer.price) / median) * 100) : undefined,
     medianPrice: median ?? undefined,
     departureTime: cheapest.departureTime,
     arrivalTime: cheapest.arrivalTime,
