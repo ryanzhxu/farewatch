@@ -16,6 +16,7 @@ import { checkBasicAuth, secretsMatch } from "./admin/auth";
 import { recordAuthFailure, isLockedOut, clearAuthFailures, callerIp, retryAfterSeconds } from "./lib/authThrottle";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
+import { pruneOldData } from "./jobs/pruneOldData";
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -27,6 +28,18 @@ export default {
         await hcPing(env, "start");
         try {
           await runWatchesTick(env);
+          // Housekeeping runs on the midnight tick only. Every tick would be
+          // four pointless DELETEs six times a day; once is enough to bound
+          // growth. Deliberately AFTER the sweep and in its own try, so a
+          // failing prune can never cost a tick of fare checking.
+          if (new Date().getUTCHours() === 0) {
+            try {
+              const pruned = await pruneOldData(env);
+              if (pruned.priceChecks > 0) console.log("pruned", JSON.stringify(pruned));
+            } catch (err: unknown) {
+              console.error("prune failed", err);
+            }
+          }
           await hcPing(env, "0");
         } catch (err: unknown) {
           console.error("watches tick failed", err);
