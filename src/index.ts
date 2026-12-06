@@ -12,7 +12,8 @@ import { renderSubscribePage } from "./public/subscribePage";
 // Hostnames that ARE the admin surface. The old name stays listed so links
 // and bookmarks created before the rename keep resolving.
 const ADMIN_HOSTS = ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev"];
-import { checkBasicAuth } from "./admin/auth";
+import { checkBasicAuth, secretsMatch } from "./admin/auth";
+import { recordAuthFailure, isLockedOut, clearAuthFailures, callerIp, retryAfterSeconds } from "./lib/authThrottle";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
 
@@ -67,8 +68,19 @@ export default {
     // the admin page instead of running anything. RUN_TOKEN is the gate for
     // them -- they must not also demand the admin password, or the token
     // would be decorative.
-    if (url.pathname.startsWith("/run/") && url.searchParams.get("token") !== env.RUN_TOKEN) {
-      return new Response("unauthorized", { status: 401 });
+    if (url.pathname.startsWith("/run/")) {
+      const ip = callerIp(request);
+      if (await isLockedOut(env, ip)) {
+        return new Response("too many attempts", {
+          status: 429,
+          headers: { "Retry-After": String(retryAfterSeconds) },
+        });
+      }
+      if (!(await secretsMatch(url.searchParams.get("token") ?? "", env.RUN_TOKEN))) {
+        await recordAuthFailure(env, ip);
+        return new Response("unauthorized", { status: 401 });
+      }
+      await clearAuthFailures(env, ip);
     }
     if (url.pathname === "/run/cx-watch") {
       await runCxWatch(env);
@@ -111,9 +123,21 @@ export default {
       isAdminHost && !url.pathname.startsWith("/admin") ? `/admin${url.pathname === "/" ? "" : url.pathname}` : url.pathname;
 
     if (isAdminHost || adminPath.startsWith("/admin")) {
-      if (!checkBasicAuth(request.headers.get("Authorization"), env.ADMIN_PASSWORD)) {
+      const ip = callerIp(request);
+      // Checked BEFORE the password, and it applies even to a correct one.
+      // Otherwise an attacker who guesses right on attempt 500 simply walks
+      // in, and the limit protects nothing.
+      if (await isLockedOut(env, ip)) {
+        return new Response("too many attempts", {
+          status: 429,
+          headers: { "Retry-After": String(retryAfterSeconds) },
+        });
+      }
+      if (!(await checkBasicAuth(request.headers.get("Authorization"), env.ADMIN_PASSWORD))) {
+        await recordAuthFailure(env, ip);
         return new Response("unauthorized", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="admin"' } });
       }
+      await clearAuthFailures(env, ip);
       // Admin-gated preview of the public subscribe page. Deliberately NOT a
       // public route: the page collects a stranger's name, email and travel
       // dates, and the standing decision is that it stays unlaunched until a
