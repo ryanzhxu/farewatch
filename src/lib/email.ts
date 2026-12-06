@@ -46,8 +46,14 @@ const C = {
   muted: "#6B7C93",
   rule: "#DDE6E0",
   accent: "#0FBF8F",
-  onAccent: "#FFFFFF",
+  // Navy, not white, ON the mint fill. White on #0FBF8F is 2.37:1 and fails
+  // WCAG AA; navy is 6.65:1. This is the CTA button and the deal badge, so it
+  // is the most-clicked text in the product.
+  onAccent: "#10233F",
   pillBg: "#DFF3EC",
+  // Mint dark enough to be TEXT. The brand accent is 2.37:1 on white, which
+  // fails WCAG AA; this is 6.10:1. The accent stays correct for fills.
+  mintInk: "#097050",
   pillInk: "#0A7D5C",
 };
 
@@ -201,7 +207,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
             <table role="presentation" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td style="background-color:${C.pillBg}; border-radius:999px; padding:6px 13px; font-family:${FONT}; font-size:11px; font-weight:bold; letter-spacing:0.4px; color:${C.pillInk};">
-                  <span style="color:${C.accent};">&#9679;</span>&nbsp; Calendar screened
+                  <span style="color:${C.mintInk};">&#9679;</span>&nbsp; Calendar screened
                 </td>
               </tr>
             </table>
@@ -229,15 +235,12 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     <td align="center" style="padding:36px 16px;">
       <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:580px; max-width:580px;">
         <tr>
-          <td style="padding:0 8px 26px 8px;">
-            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-              <td style="width:12px; height:12px; background-color:${C.accent}; border-radius:6px; font-size:0; line-height:0;">&nbsp;</td>
-              <td style="padding-left:8px; font-family:${FONT}; font-size:14px; font-weight:bold; color:${C.ink};">farewatch</td>
-            </tr></table>
+          <td style="padding:0 8px 26px 8px; font-family:${FONT}; font-size:14px; font-weight:bold; letter-spacing:-0.2px;">
+            <span style="color:${C.ink};">fare</span><span style="color:${C.mintInk};">watch</span>
           </td>
         </tr>
         <tr>
-          <td style="padding:0 8px 8px 8px; font-family:${FONT}; color:${C.accent}; font-size:11px; letter-spacing:1.6px;">
+          <td style="padding:0 8px 8px 8px; font-family:${FONT}; color:${C.mintInk}; font-size:11px; letter-spacing:1.6px;">
             ${isDeal ? "Flight Deal" : "Search Report"}
           </td>
         </tr>
