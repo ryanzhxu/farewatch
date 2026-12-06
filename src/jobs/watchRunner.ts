@@ -131,6 +131,9 @@ async function evaluateForWatch(
   await recordAlert(env, dedupeKey, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, finalOffer.price, finalOffer.source);
 
   const hasReturnLegData = finalOffer !== cheapest;
+  // Client and search in one string, so a recipient reporting a problem has a
+  // single thing to paste.
+  const ref = watch.clientRef && watch.searchRef ? `FW-${watch.clientRef}-${watch.searchRef}` : undefined;
   // Only a watch that mails someone else gets an unsubscribe link. A watch with
   // no recipientEmail goes to the owner, who manages it from the admin page --
   // offering them a one-click link to silently pause their own watch is a trap.
@@ -154,6 +157,7 @@ async function evaluateForWatch(
     returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
     unsubscribeUrl,
     screenedByCalendar,
+    ref,
   });
   // A watch with no recipientEmail already goes `to` the owner -- bcc'ing
   // them too would duplicate the email in their own inbox.
