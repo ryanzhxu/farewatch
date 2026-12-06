@@ -120,11 +120,15 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     ref,
   } = fields;
 
-  const subject = note
-    ? `Checked: ${jobLabel} — ${note}`
-    : isDeal
-      ? `${jobLabel}: $${price} CAD`
-      : `Checked: ${jobLabel} ($${price} CAD)`;
+  // Built from structured fields only -- never from `note`. Inlining the note
+  // produced 183-character subjects, and a phone shows about 35: the reader
+  // got "Checked: YVR to YYZ — Screened 1 da…", which says nothing. The detail
+  // belongs in the body, where it already is.
+  const subject = isDeal
+    ? `${jobLabel}: $${price} CAD`
+    : price !== undefined
+      ? `Checked: ${jobLabel} ($${price} CAD)`
+      : `Checked: ${jobLabel} — no flights`;
 
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
