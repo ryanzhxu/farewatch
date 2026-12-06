@@ -3,7 +3,7 @@ import { planCalendarSweep, screenCalendarPoints, pickCalendarCandidate } from "
 import { searchSerpApiCalendar } from "../providers/serpapiCalendar";
 import { searchSerpApi, searchSerpApiReturnLeg } from "../providers/serpapi";
 import { renderAlertEmail, sendAlert } from "../lib/email";
-import { ALERTS } from "../config";
+import { ALERTS, ownerEmail } from "../config";
 import type { NormalizedWatch } from "./watchPool";
 import type { Env } from "../env";
 
@@ -11,7 +11,7 @@ declare const process: { env: Record<string, string | undefined> };
 
 // "Friend watch: ruther_yyz" exactly as it sits in production D1, EXCEPT that
 // recipientEmail is deliberately absent here. The real row mails the friend;
-// a rehearsal must not. sendAlert with no `to` falls back to ALERTS.toEmail,
+// a rehearsal must not. sendAlert with no `to` falls back to ownerEmail(env as never),
 // which is the owner's own inbox.
 const watch: NormalizedWatch = {
   id: "ruther-live-email",
@@ -101,7 +101,7 @@ describe.skipIf(!process.env.LIVE_SERPAPI)("LIVE calendar sweep that actually em
     });
 
     await sendAlert(env, subject, html);
-    console.log(`SENT  "${subject}"  ->  ${ALERTS.toEmail}\n`);
+    console.log(`SENT  "${subject}"  ->  ${ownerEmail(env as never)}\n`);
   }, 180_000);
 
   it("sends the screened-nothing report for a window with no candidate", async () => {
@@ -134,6 +134,6 @@ describe.skipIf(!process.env.LIVE_SERPAPI)("LIVE calendar sweep that actually em
     });
 
     await sendAlert(env, subject, html);
-    console.log(`SENT  "${subject}"  ->  ${ALERTS.toEmail}\n`);
+    console.log(`SENT  "${subject}"  ->  ${ownerEmail(env as never)}\n`);
   }, 180_000);
 });
