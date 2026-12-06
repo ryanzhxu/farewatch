@@ -35,6 +35,14 @@ describe("PREVIEW_EMAILS", () => {
     expect(subjects.filter((s) => s.startsWith("$"))).toHaveLength(2);
   });
 
+  // Gmail threads by subject, so two previews sharing one subject collapse
+  // into a single inbox entry. The badge/no-badge pair then becomes invisible,
+  // which defeats the reason for sending both.
+  it("gives every preview a distinct subject so none collapse into one thread", () => {
+    const subjects = render().map((r) => r.subject);
+    expect(new Set(subjects).size).toBe(subjects.length);
+  });
+
   it("marks every preview so a fabricated fare cannot be mistaken for a real one", () => {
     for (const r of render()) {
       expect(r.html).toContain("Preview");
