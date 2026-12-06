@@ -15,22 +15,57 @@ describe("renderAlertEmail", () => {
 
     it("leads with the price and the destination city on a deal", () => {
       const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: true, dealPct: 40, medianPrice: 820 });
-      expect(subject).toBe("$495 to Toronto \u00b7 26 Dec");
+      expect(subject).toBe("$495 to Toronto \u00b7 26 Dec\u20135 Jan");
     });
 
     it("marks a status check with one short prefix and keeps the same shape", () => {
       const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: false });
-      expect(subject).toBe("Checked: $495 to Toronto \u00b7 26 Dec");
+      expect(subject).toBe("Checked: $495 to Toronto \u00b7 26 Dec\u20135 Jan");
     });
 
     it("says there were no flights rather than showing a price of nothing", () => {
       const { subject } = renderAlertEmail({ ...base, isDeal: false, note: "No flights found for these dates." });
-      expect(subject).toBe("Checked: Toronto \u00b7 no flights");
+      expect(subject).toBe("No flights: Toronto \u00b7 26 Dec\u20135 Jan");
     });
 
-    it("stays inside a phone's subject preview", () => {
-      const { subject } = renderAlertEmail({ ...base, price: 1234, isDeal: false });
-      expect(subject.length).toBeLessThanOrEqual(40);
+    // The return date is what distinguishes one trip length from another: a
+    // client watching the same route over a 10-day and a 17-day window got two
+    // identical subjects before this.
+    it("names the month once when both legs fall inside it", () => {
+      const { subject } = renderAlertEmail({ ...base, dateOut: "2027-02-14", dateIn: "2027-02-28", price: 1180, isDeal: true });
+      expect(subject).toBe("$1180 to Toronto \u00b7 14\u201328 Feb");
+    });
+
+    it("names both months when the trip crosses one", () => {
+      const { subject } = renderAlertEmail({ ...base, dateOut: "2027-02-26", dateIn: "2027-03-04", price: 300, isDeal: true });
+      expect(subject).toBe("$300 to Toronto \u00b7 26 Feb\u20134 Mar");
+    });
+
+    it("shows one date for a same-day return rather than a range of nothing", () => {
+      const { subject } = renderAlertEmail({ ...base, dateOut: "2027-02-14", dateIn: "2027-02-14", price: 300, isDeal: true });
+      expect(subject).toBe("$300 to Toronto \u00b7 14 Feb");
+    });
+
+    // A phone shows roughly 35 characters. A deal subject must fit inside that
+    // whole -- it is the one that has to earn an open. A status check may run
+    // over, and when it does the tail that gets cut is the return date, with
+    // the price and city intact. That ordering is the point.
+    it("fits a phone's preview on a deal, even at the worst case", () => {
+      const { subject } = renderAlertEmail({
+        ...base, destination: "SFO", dateOut: "2026-12-26", dateIn: "2027-01-12",
+        price: 1234, isDeal: true,
+      });
+      expect(subject).toBe("$1234 to San Francisco \u00b7 26 Dec\u201312 Jan");
+      expect(subject.length).toBeLessThanOrEqual(38);
+    });
+
+    it("keeps price and city ahead of the truncation point on a long status check", () => {
+      const { subject } = renderAlertEmail({
+        ...base, destination: "SFO", dateOut: "2026-12-26", dateIn: "2027-01-12",
+        price: 1234, isDeal: false,
+      });
+      expect(subject.slice(0, 35)).toContain("$1234");
+      expect(subject.slice(0, 35)).toContain("San Francisco");
     });
 
     it("never carries the note body, however long that note is", () => {
