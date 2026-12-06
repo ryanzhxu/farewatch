@@ -81,6 +81,9 @@ const C = {
   // Mint dark enough to be TEXT. The brand accent is 2.37:1 on white, which
   // fails WCAG AA; this is 6.10:1. The accent stays correct for fills.
   mintInk: "#097050",
+  // Amber for a connection that is too tight or too long. 4.83:1 on the
+  // email background, so it clears WCAG AA for normal text.
+  warnInk: "#9A5B00",
   pillInk: "#0A7D5C",
 };
 
@@ -152,22 +155,57 @@ function renderLegTimes(fromCode: string, toCode: string, departureTime: string 
   return `🛫 ${fromCode} ${takeoff ?? "&mdash;"}<br>🛬 ${toCode} ${landing ?? "&mdash;"}`;
 }
 
+/** A layover length as a human reads it: "40m", "2h", "6h55". */
+function formatLayoverMinutes(minutes: number): string {
+  if (minutes <= 0) return "";
+  if (minutes < 60) return `${minutes}m`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
+}
+
+// A connection shorter than this is a scramble; longer than this is a chunk
+// of the day gone. Both are worth flagging, and both get the same amber --
+// the reader can see WHICH from the duration right next to it.
+const TIGHT_LAYOVER_MINUTES = 60;
+const LONG_LAYOVER_MINUTES = 240;
+
 /**
- * "Nonstop", "1 stop &middot; YXE", "2 stops &middot; YYC, YUL" -- or "" when
- * the itinerary is unknown.
+ * Design L2: the duration goes in the text, and COLOUR alone says whether the
+ * connection is tight or long.
+ *
+ * The tradeoff was raised and accepted: colour is lost in a plain-text part
+ * and for a colour-blind reader. It degrades to "1 stop &middot; YXE 6h55",
+ * which still carries the duration -- so the reader loses the judgement, not
+ * the fact. L3 (adding the words "tight"/"long") is the upgrade if that ever
+ * matters.
  *
  * Undefined stops is NOT zero stops. A calendar screening report has no
  * itinerary at all, and rendering "Nonstop" there would be an invention.
- *
- * Layovers can be shorter than the stop count if SerpApi ever omits one, so
- * the count leads and the airports only qualify it.
  */
-function renderStops(stops: number | undefined, layovers: { code: string; minutes: number }[] | undefined): string {
-  if (stops === undefined) return "";
-  if (stops === 0) return "Nonstop";
-  const where = (layovers ?? []).map((l) => l.code).filter(Boolean).join(", ");
+function renderStops(
+  stops: number | undefined,
+  layovers: { code: string; minutes: number }[] | undefined
+): { text: string; colour: string } {
+  if (stops === undefined) return { text: "", colour: C.mintInk };
+  if (stops === 0) return { text: "Nonstop", colour: C.mintInk };
+
+  const list = layovers ?? [];
+  const where = list
+    .map((l) => [l.code, formatLayoverMinutes(l.minutes)].filter(Boolean).join(" "))
+    .filter(Boolean)
+    .join(", ");
   const label = `${stops} stop${stops === 1 ? "" : "s"}`;
-  return where ? `${label} &middot; ${where}` : label;
+
+  // The WORST connection decides the colour: a 40-minute scramble is still a
+  // scramble even when the other sit is comfortable.
+  const durations = list.map((l) => l.minutes).filter((m) => m > 0);
+  const flagged = durations.some((m) => m < TIGHT_LAYOVER_MINUTES || m >= LONG_LAYOVER_MINUTES);
+
+  return {
+    text: where ? `${label} &middot; ${where}` : label,
+    colour: flagged ? C.warnInk : C.mintInk,
+  };
 }
 
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
@@ -246,7 +284,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   const departStops = renderStops(outboundStops, outboundLayovers);
   const returnStops_ = renderStops(returnStops, returnLayovers);
 
-  const hasStopsRow = Boolean(departStops || returnStops_);
+  const hasStopsRow = Boolean(departStops.text || returnStops_.text);
 
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
@@ -432,10 +470,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
               </tr>
               ${legTimesRow}
               ${
-                departStops || returnStops_
+                hasStopsRow
                   ? `<tr>
-          <td style="padding:0 16px 14px 0; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${C.mintInk}; vertical-align:top;">${departStops}</td>
-          <td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${C.mintInk}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_}</td>
+          <td style="padding:0 16px 14px 0; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${departStops.colour}; vertical-align:top;">${departStops.text}</td>
+          <td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${returnStops_.colour}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_.text}</td>
         </tr>`
                   : ""
               }
