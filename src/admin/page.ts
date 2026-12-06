@@ -5,6 +5,7 @@ export function renderAdminPage(): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Farewatch Admin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230FBF8F'/%3E%3Ctext x='32' y='43' font-family='DM Sans,Helvetica,Arial,sans-serif' font-size='30' font-weight='700' fill='white' text-anchor='middle'%3Efw%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -13,8 +14,12 @@ export function renderAdminPage(): string {
      page can load DM Sans properly, so this is the reference rendering. */
   :root {
     --bg: #EEF3F0; --surface: #FFFFFF; --ink: #10233F; --muted: #6B7C93;
-    --rule: #DDE6E0; --accent: #0FBF8F; --accent-ink: #FFFFFF;
+    --rule: #DDE6E0; --accent: #0FBF8F;
+    /* Navy ON mint: white is 2.37:1 and fails AA, navy is 6.65:1. */
+    --accent-ink: #10233F;
     --tint: #DFF3EC; --tint-ink: #0A7D5C;
+    /* Mint dark enough for TEXT: the accent is 2.37:1 on white and fails AA. */
+    --mint-ink: #097050;
   }
   * { box-sizing: border-box; }
   body {
@@ -26,7 +31,8 @@ export function renderAdminPage(): string {
 
   header { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
   .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); flex: none; }
-  .brand { font-weight: 700; font-size: 14px; }
+  .brand { font-weight: 700; font-size: 14px; letter-spacing: -.2px; }
+  .brand .w { color: var(--mint-ink); }
   .sub { color: var(--muted); font-size: 11px; }
   .spacer { flex: 1; }
 
@@ -116,8 +122,7 @@ export function renderAdminPage(): string {
 <body>
 <div class="wrap">
   <header>
-    <div class="dot"></div>
-    <div class="brand">farewatch</div>
+    <div class="brand">fare<span class="w">watch</span></div>
     <div class="sub">admin</div>
     <div class="spacer"></div>
     <button class="primary" onclick="openForm()">+ New watch</button>
