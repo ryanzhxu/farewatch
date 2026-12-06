@@ -57,6 +57,47 @@ const activeOf = (id: string) =>
 // `stops` was parsed from SerpApi and silently discarded for months because
 // nothing downstream asserted on it. This is the test that would have caught
 // that, and it runs through the real runner rather than the renderer.
+// The whole point: a route with no service must stop costing SerpApi calls.
+describe("E2E · a dead route stops being searched", () => {
+  const empty = () => ({ best_flights: [], other_flights: [], price_insights: {} });
+
+  it("spends nothing on a route that has come back empty three times", async () => {
+    insertWatch(db, { id: "w-dead", max_price_cad: 900, ...fixedDates });
+    const net = stubNetwork({ flights: () => empty() });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    // Three ticks of nothing is the signature of a city pair nobody flies.
+    await runWatchesTick(env as never);
+    await runWatchesTick(env as never);
+    await runWatchesTick(env as never);
+    const spentWhileLearning = net.calls.length;
+    expect(spentWhileLearning).toBeGreaterThan(0);
+
+    await runWatchesTick(env as never);
+
+    expect(net.calls.length).toBe(spentWhileLearning);
+  });
+
+  it("goes back to searching as soon as the route produces a flight", async () => {
+    insertWatch(db, { id: "w-revive", max_price_cad: 900, ...fixedDates });
+    let give = false;
+    const net = stubNetwork({ flights: () => (give ? flights(400) : empty()) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    for (let i = 0; i < 3; i++) await runWatchesTick(env as never);
+    const dead = net.calls.length;
+    await runWatchesTick(env as never);
+    expect(net.calls.length).toBe(dead); // confirmed dead
+
+    // A human fixes the route, or the airline restores it.
+    db.sqlite.prepare("UPDATE route_health SET consecutive_empty = 0").run();
+    give = true;
+    await runWatchesTick(env as never);
+
+    expect(net.calls.length).toBeGreaterThan(dead);
+  });
+});
+
 describe("E2E · a deal email says whether the flight is direct", () => {
   const connecting = (price: number) => ({
     best_flights: [{
