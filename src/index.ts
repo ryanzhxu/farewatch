@@ -61,6 +61,39 @@ export default {
       });
     }
 
+    // Matched BEFORE the admin-host normalisation below, for the same reason
+    // /u/ is: on a custom domain every path is rewritten under /admin, so the
+    // RUN_TOKEN gate here was unreachable and these endpoints silently served
+    // the admin page instead of running anything. RUN_TOKEN is the gate for
+    // them -- they must not also demand the admin password, or the token
+    // would be decorative.
+    if (url.pathname.startsWith("/run/") && url.searchParams.get("token") !== env.RUN_TOKEN) {
+      return new Response("unauthorized", { status: 401 });
+    }
+    if (url.pathname === "/run/cx-watch") {
+      await runCxWatch(env);
+      return new Response("ok");
+    }
+    if (url.pathname === "/run/hkg-watch") {
+      await runHkgWatchTick(env);
+      return new Response("ok");
+    }
+    // Sends one email per shape the watch runner can produce -- see
+    // PREVIEW_EMAILS -- each through the real renderer, so previewing cannot
+    // drift from what clients receive. Always to your own inbox, and no
+    // SerpApi quota is touched. `?only=<n>` sends just one of them.
+    if (url.pathname === "/run/test-email") {
+      const only = url.searchParams.get("only");
+      const chosen = only === null ? PREVIEW_EMAILS : PREVIEW_EMAILS.slice(Number(only), Number(only) + 1);
+      if (chosen.length === 0) {
+        return new Response(`no such preview; 0-${PREVIEW_EMAILS.length - 1}`, { status: 400 });
+      }
+      for (const { fields } of chosen) {
+        const { subject, html } = renderAlertEmail(fields);
+        await sendAlert(env, subject, html);
+      }
+      return new Response(`sent ${chosen.length}: ${chosen.map((c) => c.label).join(", ")}`);
+    }
     // On either custom domain, every path is implicitly under
     // /admin (the domain IS the admin surface) -- normalize so "/" means the
     // page and "/api/watches" means "/admin/api/watches", reusing the same
@@ -89,33 +122,6 @@ export default {
       return new Response(renderAdminPage(), { headers: { "Content-Type": "text/html" } });
     }
 
-    if (url.pathname.startsWith("/run/") && url.searchParams.get("token") !== env.RUN_TOKEN) {
-      return new Response("unauthorized", { status: 401 });
-    }
-    if (url.pathname === "/run/cx-watch") {
-      await runCxWatch(env);
-      return new Response("ok");
-    }
-    if (url.pathname === "/run/hkg-watch") {
-      await runHkgWatchTick(env);
-      return new Response("ok");
-    }
-    // Sends one email per shape the watch runner can produce -- see
-    // PREVIEW_EMAILS -- each through the real renderer, so previewing cannot
-    // drift from what clients receive. Always to your own inbox, and no
-    // SerpApi quota is touched. `?only=<n>` sends just one of them.
-    if (url.pathname === "/run/test-email") {
-      const only = url.searchParams.get("only");
-      const chosen = only === null ? PREVIEW_EMAILS : PREVIEW_EMAILS.slice(Number(only), Number(only) + 1);
-      if (chosen.length === 0) {
-        return new Response(`no such preview; 0-${PREVIEW_EMAILS.length - 1}`, { status: 400 });
-      }
-      for (const { fields } of chosen) {
-        const { subject, html } = renderAlertEmail(fields);
-        await sendAlert(env, subject, html);
-      }
-      return new Response(`sent ${chosen.length}: ${chosen.map((c) => c.label).join(", ")}`);
-    }
     return new Response("farewatch worker is running");
   },
 };
