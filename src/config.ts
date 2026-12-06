@@ -33,7 +33,6 @@ export const ALERTS = {
   // Cloudflare) -- deliberately a subdomain, not the root, since ryanxu.dev's
   // root already has its own MX/SPF for real mail.
   fromEmail: "Farewatch <farewatch@send.ryanxu.dev>",
-  toEmail: "owner@example.com",
   maxAlertPriceCad: 400,
   // Base URL for links a recipient clicks (currently just /u/<token>).
   // Moves with the Worker/custom-domain rename -- see wrangler.jsonc.
@@ -55,3 +54,16 @@ export const TICKS_PER_DAY = 7;
 // 21 calls/day spread across the existing 7 cron fires/day, split across
 // active `watches` rows by weight -- see src/jobs/watchRunner.ts.
 export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / TICKS_PER_DAY;
+
+/**
+ * The owner's own address.
+ *
+ * Read from a secret, not written in source. It used to live in ALERTS as a
+ * literal, which put it in every clone of this repository's history -- the one
+ * place a personal address cannot be deleted from afterwards.
+ */
+export function ownerEmail(env: { OWNER_EMAIL?: string }): string {
+  const value = env.OWNER_EMAIL?.trim();
+  if (!value) throw new Error("OWNER_EMAIL is not set; owner-facing mail cannot be addressed");
+  return value;
+}
