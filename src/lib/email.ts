@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { ALERTS } from "../config";
+import { ALERTS, ownerEmail } from "../config";
 import { cityForIata } from "./airportSearch";
 
 export interface AlertEmailFields {
@@ -494,9 +494,10 @@ export async function sendAlert(
   env: Env,
   subject: string,
   html: string,
-  to: string = ALERTS.toEmail,
+  to?: string,
   bcc?: string | string[]
 ): Promise<void> {
+  const recipient = to ?? ownerEmail(env);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -505,7 +506,7 @@ export async function sendAlert(
     },
     body: JSON.stringify({
       from: ALERTS.fromEmail,
-      to,
+      to: recipient,
       ...(bcc ? { bcc } : {}),
       subject,
       html,

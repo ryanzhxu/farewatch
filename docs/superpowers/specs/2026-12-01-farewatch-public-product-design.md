@@ -247,7 +247,7 @@ recorded here because it gates launch: **if Farewatch takes money, it moves to a
 first.** Developer at $75/mo covers ~75 subscribers, so it pays for itself at 15.
 
 **Figma delivery.** The only connected Figma account is Ryan's work account
-(`ryan.xu@trulioo.com`, Trulioo enterprise org, Dev seat, member). He was told that a personal
+(`owner-work@example.com`, Trulioo enterprise org, Dev seat, member). He was told that a personal
 product's brand drafted inside an employer's org raises IP and visibility questions, and that
 enterprise link-sharing may be locked to the org — which would break "open the mobile version as a
 link" — and he chose to proceed on that account. Files go in **his Drafts**, never a team space.

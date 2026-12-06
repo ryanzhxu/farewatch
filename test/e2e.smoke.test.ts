@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createTestEnv, insertWatch, stubNetwork, type TestDb } from "./fakeD1";
+import { createTestEnv, insertWatch, stubNetwork, type TestDb, TEST_OWNER_EMAIL } from "./fakeD1";
 import worker from "../src/index";
 import { runWatchesTick } from "../src/jobs/watchRunner";
-import { ALERTS, CALLS_PER_ACCOUNT_PER_DAY, SERPAPI_ACCOUNT_COUNT } from "../src/config";
+import { CALLS_PER_ACCOUNT_PER_DAY, SERPAPI_ACCOUNT_COUNT } from "../src/config";
 
 /**
  * End-to-end smoke tests: the whole Worker, over a real SQLite database with
@@ -178,7 +178,7 @@ describe("E2E · unsubscribing actually stops the mail", () => {
     expect(to).not.toContain(RECIPIENT);
     // Whatever was sent went to the owner, nobody else. The tick allocates
     // several calls, so the count is incidental -- the addresses are not.
-    for (const addr of to) expect(addr).toBe(ALERTS.toEmail);
+    for (const addr of to) expect(addr).toBe(TEST_OWNER_EMAIL);
   });
 
   it("will not let one watch's token touch another watch", async () => {
@@ -294,7 +294,7 @@ describe("E2E · a tick cannot overspend or cross-contaminate", () => {
 
     expect(net.emails.length).toBeGreaterThan(0);
     for (const mail of net.emails as { to: string; html: string }[]) {
-      expect(mail.to).toBe(ALERTS.toEmail);
+      expect(mail.to).toBe(TEST_OWNER_EMAIL);
       expect(mail.html).not.toContain("Unsubscribe");
     }
   });
@@ -311,9 +311,9 @@ describe("E2E · one email, one path", () => {
 
     const deals = (net.emails as { to: string; bcc?: string[]; html: string }[]).filter((m) => m.to === RECIPIENT);
     expect(deals.length).toBeGreaterThan(0);
-    for (const m of deals) expect(m.bcc).toContain(ALERTS.toEmail);
+    for (const m of deals) expect(m.bcc).toContain(TEST_OWNER_EMAIL);
     // No separate copy addressed TO the owner for the same watch.
-    expect((net.emails as { to: string }[]).filter((m) => m.to === ALERTS.toEmail)).toHaveLength(0);
+    expect((net.emails as { to: string }[]).filter((m) => m.to === TEST_OWNER_EMAIL)).toHaveLength(0);
   });
 
   it("sends the status check to the owner alone, carrying the same reference", async () => {
@@ -329,7 +329,7 @@ describe("E2E · one email, one path", () => {
     const mails = net.emails as { to: string; bcc?: string[]; html: string }[];
     expect(mails.length).toBeGreaterThan(0);
     for (const m of mails) {
-      expect(m.to).toBe(ALERTS.toEmail);
+      expect(m.to).toBe(TEST_OWNER_EMAIL);
       expect(m.bcc ?? []).not.toContain(RECIPIENT);
       expect(m.html).toMatch(/FW-[0-9A-F]{4}-[0-9A-F]{4}/); // same ref as a deal email
       // The only deliberate difference: the owner must not be handed a link

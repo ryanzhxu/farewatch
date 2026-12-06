@@ -42,7 +42,7 @@ rewrites almost everything below.
    "clean editorial" mockup (cream background, serif headline, small
    dotted route line, understated badge, prose explanation, black CTA) —
    applied consistently to every job that still sends alerts.
-7. Alerts go to `ryan.xu282@gmail.com` (already changed in `config.ts`).
+7. Alerts go to `owner@example.com` (already changed in `config.ts`).
 8. Spread the 7 daily calls across 7 separate cron fires (1 call each)
    instead of 1-2 big batches, since SerpApi's rate limit (50/hr even on
    the free tier) is nowhere near binding at this volume — the only real
@@ -127,7 +127,7 @@ rewrites almost everything below.
   hitting rate limits"* — clarified in-conversation that rate limits
   aren't actually binding at this volume; the real constraint is just the
   7/day count, so finest-grained spread is free.)
-- Alert recipient already changed to `ryan.xu282@gmail.com` in
+- Alert recipient already changed to `owner@example.com` in
   `config.ts` (not yet deployed).
 
 ## Addendum: report every completed search, not just deals

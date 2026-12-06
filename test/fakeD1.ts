@@ -66,6 +66,12 @@ export interface FakeEnvOptions {
   db?: TestDb;
 }
 
+// One source of truth for who "the owner" is in tests. Previously the tests
+// compared against ALERTS.toEmail, a real personal address compiled into the
+// source; when that moved to a secret the comparisons silently became
+// `toBe(undefined)` and still passed shape-wise.
+export const TEST_OWNER_EMAIL = "owner@example.com";
+
 export function createTestEnv(options: FakeEnvOptions = {}) {
   const db = options.db ?? createTestDb();
   return {
@@ -77,6 +83,7 @@ export function createTestEnv(options: FakeEnvOptions = {}) {
       IGNAV_API_KEY: "ignav",
       RESEND_API_KEY: "resend",
       RUN_TOKEN: "token",
+      OWNER_EMAIL: TEST_OWNER_EMAIL,
       ADMIN_PASSWORD: "pw",
     } as never,
     db,

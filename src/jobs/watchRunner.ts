@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import type { FlightOffer, PriceInsights } from "../types";
-import { ALERTS, CALLS_PER_TICK, CALENDAR_SCREENING_ENABLED } from "../config";
+import { ALERTS, ownerEmail, CALLS_PER_TICK, CALENDAR_SCREENING_ENABLED } from "../config";
 import {
   sweepStrategy,
   sweepCallCost,
@@ -57,18 +57,19 @@ async function deliverWatchEmail(
   const { subject, html } = renderAlertEmail({ ...fields, ref, unsubscribeUrl });
 
   if (audience === "owner") {
-    await sendAlert(env, subject, html, ALERTS.toEmail);
+    await sendAlert(env, subject, html, ownerEmail(env));
     return;
   }
 
   // The owner is BCC'd on the client's message rather than sent a second,
   // owner-flavoured one: a single Resend call, and the copy that lands in the
   // owner's inbox is byte-identical to what the client received.
-  const to = watch.recipientEmail ?? ALERTS.toEmail;
+  const owner = ownerEmail(env);
+  const to = watch.recipientEmail ?? owner;
   const bcc =
-    to === ALERTS.toEmail
+    to === owner
       ? watch.bccEmail ?? undefined
-      : [watch.bccEmail, ALERTS.toEmail].filter((e): e is string => Boolean(e));
+      : [watch.bccEmail, owner].filter((e): e is string => Boolean(e));
   await sendAlert(env, subject, html, to, bcc);
 }
 

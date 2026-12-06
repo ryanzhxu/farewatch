@@ -18,7 +18,7 @@
 - Exactly **one email per completed tick**, always — the deal-styled template when the job's trigger condition is met, the plain recap template otherwise. Never two emails for one tick, never zero emails for a tick that actually ran a search.
 - If the daily budget is already exhausted when a tick fires, that tick must skip the search entirely and send **no** email (nothing was completed).
 - `hkg_watch` cursor and `weekend_rotation` cursor each wrap via `position % currentPoolSize`, computed fresh every time from the *current* actual pool (never a hardcoded size), since `weekend_rotation`'s pool is recomputed from "today" on every tick and can in principle change size.
-- Email recipient: `ryan.xu282@gmail.com` (already set in `src/config.ts`).
+- Email recipient: `owner@example.com` (already set in `src/config.ts`).
 - Cron: `wrangler.jsonc` → `"triggers": { "crons": ["0 0,3,7,10,14,17,21 * * *"] }`. Hours `17` and `21` UTC map to the `hkg` slot; `0,3,7,10,14` map to `weekend`.
 
 ## Review Focus
