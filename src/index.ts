@@ -5,7 +5,7 @@ import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
 import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, unsubscribeByToken } from "./lib/watches";
-import { renderUnsubscribeConfirm, renderUnsubscribeDone } from "./public/unsubscribePage";
+import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
 
 // Hostnames that ARE the admin surface. The old name stays listed so links
@@ -50,11 +50,11 @@ export default {
       const token = unsubscribe[1];
       if (request.method === "POST") {
         const done = await unsubscribeByToken(env, token);
-        if (!done) return new Response("not found", { status: 404 });
+        if (!done) return new Response(renderUnsubscribeInvalid(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
         return new Response(renderUnsubscribeDone(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
       }
       const watch = await findWatchByUnsubscribeToken(env, token);
-      if (!watch) return new Response("not found", { status: 404 });
+      if (!watch) return new Response(renderUnsubscribeInvalid(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
       return new Response(renderUnsubscribeConfirm(token, watch), {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
