@@ -83,7 +83,14 @@ export function createTestEnv(options: FakeEnvOptions = {}) {
   };
 }
 
-/** Inserts a watch row directly, bypassing the admin API's validation. */
+/**
+ * Inserts a watch row directly, bypassing the admin API's validation.
+ *
+ * It still does what createWatch does about identity: find-or-create a client
+ * for the normalised address and issue a search ref. Without that, every
+ * fixture would have null refs -- unlike anything the application actually
+ * writes -- and tests would quietly pass on a shape production never sees.
+ */
 export function insertWatch(
   db: TestDb,
   overrides: Partial<Record<string, unknown>> = {}
@@ -111,11 +118,22 @@ export function insertWatch(
     updated_at: "2026-12-01T00:00:00.000Z",
     ...overrides,
   };
-  const cols = Object.keys(row);
+  const ref = () =>
+    Math.floor(Math.random() * 0x10000).toString(16).toUpperCase().padStart(4, "0");
+
+  const email = (row.recipient_email as string | null) ?? null;
+  const normalised = (email ?? "").trim().toLowerCase() || "(owner)";
+  db.sqlite
+    .prepare(`INSERT OR IGNORE INTO clients (public_ref, email, email_normalised, created_at) VALUES (?, ?, ?, ?)`)
+    .run(ref(), email, normalised, "2026-12-01T00:00:00.000Z");
+  const client = db.sqlite.prepare(`SELECT id FROM clients WHERE email_normalised = ?`).get(normalised) as { id: number };
+
+  const full = { ...row, client_id: client.id, public_ref: row.public_ref ?? ref() };
+  const cols = Object.keys(full);
   db.sqlite
     .prepare(`INSERT INTO watches (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
-    .run(...(Object.values(row) as never[]));
-  return row.id as string;
+    .run(...(Object.values(full) as never[]));
+  return full.id as string;
 }
 
 export interface RecordedCall {

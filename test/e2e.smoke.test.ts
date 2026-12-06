@@ -217,3 +217,60 @@ describe("E2E · a tick cannot overspend or cross-contaminate", () => {
     }
   });
 });
+
+describe("E2E · one email, one path", () => {
+  it("BCCs the owner on the client's deal email, byte for byte", async () => {
+    // Not a second, owner-flavoured send: the same message, one Resend call.
+    insertWatch(db, { id: "w-a", recipient_email: RECIPIENT, unsubscribe_token: TOKEN_A, max_price_cad: 900, ...fixedDates });
+    const net = stubNetwork({ flights: () => flights(400) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchesTick(env as never);
+
+    const deals = (net.emails as { to: string; bcc?: string[]; html: string }[]).filter((m) => m.to === RECIPIENT);
+    expect(deals.length).toBeGreaterThan(0);
+    for (const m of deals) expect(m.bcc).toContain(ALERTS.toEmail);
+    // No separate copy addressed TO the owner for the same watch.
+    expect((net.emails as { to: string }[]).filter((m) => m.to === ALERTS.toEmail)).toHaveLength(0);
+  });
+
+  it("sends the status check to the owner alone, carrying the same reference", async () => {
+    insertWatch(db, {
+      id: "w-a", recipient_email: RECIPIENT, unsubscribe_token: TOKEN_A,
+      max_price_cad: 1, report_every_search: 1, ...fixedDates,
+    });
+    const net = stubNetwork({ flights: () => flights(9999) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchesTick(env as never);
+
+    const mails = net.emails as { to: string; bcc?: string[]; html: string }[];
+    expect(mails.length).toBeGreaterThan(0);
+    for (const m of mails) {
+      expect(m.to).toBe(ALERTS.toEmail);
+      expect(m.bcc ?? []).not.toContain(RECIPIENT);
+      expect(m.html).toMatch(/FW-[0-9A-F]{4}-[0-9A-F]{4}/); // same ref as a deal email
+      // The only deliberate difference: the owner must not be handed a link
+      // that silently unsubscribes their friend.
+      expect(m.html).not.toContain("Unsubscribe");
+    }
+  });
+
+  it("never lets a note body leak into the subject line", async () => {
+    // Mobile shows ~35 characters. A 183-character subject arrives as
+    // "Checked: YVR to YYZ — Screened 1 da…", which tells the reader nothing.
+    insertWatch(db, {
+      id: "w-a", recipient_email: RECIPIENT, unsubscribe_token: TOKEN_A,
+      max_price_cad: 1, report_every_search: 1, ...fixedDates,
+    });
+    const net = stubNetwork({ flights: () => ({ best_flights: [] }) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchesTick(env as never);
+
+    for (const m of net.emails as { subject: string }[]) {
+      expect(m.subject.length).toBeLessThanOrEqual(60);
+      expect(m.subject).not.toContain("No flights found for");
+    }
+  });
+});

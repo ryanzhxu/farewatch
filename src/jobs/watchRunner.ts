@@ -25,7 +25,7 @@ import { reserveSerpApiCall, searchWithRetry, callWithAccountFallback } from "..
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
 import { logPriceCheck, recordAlert, getRollingMedian } from "../lib/db";
 import { consumeCursor } from "../lib/rotationCursor";
-import { renderAlertEmail, sendAlert } from "../lib/email";
+import { renderAlertEmail, sendAlert, type AlertEmailFields } from "../lib/email";
 import {
   listActiveWatches,
   getWatch,
@@ -34,16 +34,54 @@ import {
   incrementWatchPriorityProgressToday,
 } from "../lib/watches";
 
-// Always goes to the owner (ALERTS.toEmail), never watch.recipientEmail/bccEmail --
-// a friend watching their own trip should never see "checked, no deal" noise,
-// only the owner who opted a watch into reportEverySearch sees it.
+// Who a message is for. The ONLY behavioural difference between the two is
+// the unsubscribe link: a client needs one, and the owner must not be handed
+// a link that silently unsubscribes their friend. Template, subject and
+// reference are identical, so there is one construction site rather than two
+// that drift apart.
+type Audience = "client" | "owner";
+
+async function deliverWatchEmail(
+  env: Env,
+  watch: Watch,
+  fields: Omit<AlertEmailFields, "ref" | "unsubscribeUrl">,
+  audience: Audience
+): Promise<void> {
+  const ref = watch.clientRef && watch.searchRef ? `FW-${watch.clientRef}-${watch.searchRef}` : undefined;
+  const unsubscribeUrl =
+    audience === "client" && watch.recipientEmail && watch.unsubscribeToken
+      ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
+      : undefined;
+
+  const { subject, html } = renderAlertEmail({ ...fields, ref, unsubscribeUrl });
+
+  if (audience === "owner") {
+    await sendAlert(env, subject, html, ALERTS.toEmail);
+    return;
+  }
+
+  // The owner is BCC'd on the client's message rather than sent a second,
+  // owner-flavoured one: a single Resend call, and the copy that lands in the
+  // owner's inbox is byte-identical to what the client received.
+  const to = watch.recipientEmail ?? ALERTS.toEmail;
+  const bcc =
+    to === ALERTS.toEmail
+      ? watch.bccEmail ?? undefined
+      : [watch.bccEmail, ALERTS.toEmail].filter((e): e is string => Boolean(e));
+  await sendAlert(env, subject, html, to, bcc);
+}
+
+// A "checked, nothing found" report. Owner-only: a friend watching their own
+// trip should not receive no-deal noise, and only the owner opts a watch into
+// reportEverySearch.
 async function sendSearchReport(
   env: Env,
+  watch: Watch,
   combo: WatchCombo,
   result: { isDeal: false; note?: string; price?: number },
   screenedByCalendar = false
 ): Promise<void> {
-  const { subject, html } = renderAlertEmail({
+  await deliverWatchEmail(env, watch, {
     jobLabel: `${combo.origin} to ${combo.destination}`,
     origin: combo.origin,
     destination: combo.destination,
@@ -53,8 +91,7 @@ async function sendSearchReport(
     note: result.note,
     price: result.price,
     screenedByCalendar,
-  });
-  await sendAlert(env, subject, html, ALERTS.toEmail);
+  }, "owner");
 }
 
 // One tick's paid-for searches, keyed by comboKey. A watch whose pool contains
@@ -85,7 +122,7 @@ async function evaluateForWatch(
 ): Promise<void> {
   if (!offers.length) {
     if (watch.reportEverySearch && allowReports) {
-      await sendSearchReport(env, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` }, screenedByCalendar);
+      await sendSearchReport(env, watch, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` }, screenedByCalendar);
     }
     return;
   }
@@ -96,7 +133,7 @@ async function evaluateForWatch(
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
     if (watch.reportEverySearch && allowReports) {
-      await sendSearchReport(env, combo, { isDeal: false, price: cheapest.price }, screenedByCalendar);
+      await sendSearchReport(env, watch, combo, { isDeal: false, price: cheapest.price }, screenedByCalendar);
     }
     return;
   }
@@ -122,7 +159,7 @@ async function evaluateForWatch(
 
   if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) {
     if (watch.reportEverySearch && allowReports) {
-      await sendSearchReport(env, combo, { isDeal: false, price: finalOffer.price }, screenedByCalendar);
+      await sendSearchReport(env, watch, combo, { isDeal: false, price: finalOffer.price }, screenedByCalendar);
     }
     return;
   }
@@ -131,17 +168,7 @@ async function evaluateForWatch(
   await recordAlert(env, dedupeKey, "watch", combo.origin, combo.destination, combo.dateOut, combo.dateIn, finalOffer.price, finalOffer.source);
 
   const hasReturnLegData = finalOffer !== cheapest;
-  // Client and search in one string, so a recipient reporting a problem has a
-  // single thing to paste.
-  const ref = watch.clientRef && watch.searchRef ? `FW-${watch.clientRef}-${watch.searchRef}` : undefined;
-  // Only a watch that mails someone else gets an unsubscribe link. A watch with
-  // no recipientEmail goes to the owner, who manages it from the admin page --
-  // offering them a one-click link to silently pause their own watch is a trap.
-  const unsubscribeUrl =
-    watch.recipientEmail && watch.unsubscribeToken
-      ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
-      : undefined;
-  const { subject, html } = renderAlertEmail({
+  await deliverWatchEmail(env, watch, {
     jobLabel: `${combo.origin} to ${combo.destination}`,
     origin: combo.origin,
     destination: combo.destination,
@@ -155,15 +182,8 @@ async function evaluateForWatch(
     arrivalTime: cheapest.arrivalTime,
     returnDepartureTime: hasReturnLegData ? finalOffer.departureTime : undefined,
     returnArrivalTime: hasReturnLegData ? finalOffer.arrivalTime : undefined,
-    unsubscribeUrl,
     screenedByCalendar,
-    ref,
-  });
-  // A watch with no recipientEmail already goes `to` the owner -- bcc'ing
-  // them too would duplicate the email in their own inbox.
-  const to = watch.recipientEmail ?? ALERTS.toEmail;
-  const bcc = to === ALERTS.toEmail ? watch.bccEmail ?? undefined : [watch.bccEmail, ALERTS.toEmail].filter((e): e is string => Boolean(e));
-  await sendAlert(env, subject, html, to, bcc);
+  }, "client");
 }
 
 // Counting without allocating. Weekend pools are small and irregular enough
@@ -214,7 +234,7 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
   if (!candidate) {
     if (watch.reportEverySearch) {
       const cheapest = screened.length ? Math.min(...screened.map((s) => s.price)) : undefined;
-      await sendSearchReport(env, { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd }, {
+      await sendSearchReport(env, watch, { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd }, {
         isDeal: false,
         price: cheapest,
         note: `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
