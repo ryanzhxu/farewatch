@@ -36,6 +36,12 @@ export interface CalendarPlan {
 // preserve quota, so 180 is the proven-safe maximum rather than a guess.
 export const MAX_CALENDAR_RANGE_DAYS = 180;
 
+// Friday -> Sunday, and the nearby-city Saturday -> Sunday variant. These
+// mirror buildWeekendPool's pushCityVariants; the membership screen keeps them
+// honest if that ever changes.
+const WEEKEND_TRIP_DAYS = 2;
+const SATURDAY_VARIANT_DAYS = 1;
+
 function daysBetween(from: string, to: string): number {
   const a = Date.parse(`${from}T00:00:00Z`);
   const b = Date.parse(`${to}T00:00:00Z`);
@@ -56,13 +62,32 @@ function chunkDepartureWindow(start: string, end: string): { start: string; end:
 }
 
 export function planCalendarSweep(watch: NormalizedWatch): CalendarPlan | null {
-  // Weekend pools (buildWeekendPool) choose specific Friday/Saturday and
-  // long-weekend date pairs and carry saturdayDepartureVariant; they are not a
-  // cartesian product and do not reduce to one fixed trip length. Screening
-  // them would silently change which dates get priced, so they stay on the
-  // existing path. See the design doc for the measured upside of doing them
-  // properly as a later increment.
-  if (watch.poolType !== null) return null;
+  // A long-weekend pool comes from the holiday calendar: a handful of specific
+  // dates with lengths that vary per holiday. A window-wide calendar call
+  // would return 68 points to find 9 wanted ones, per distinct length, which
+  // buys almost nothing. Left on the direct path deliberately.
+  if (watch.poolType === "priority") return null;
+
+  // A regular weekend pool DOES reduce to fixed trip lengths: Friday->Sunday
+  // is 2 days, and the nearby-city Saturday->Sunday variant is 1. One calendar
+  // call per city covers every Friday in the window at once.
+  //
+  // Which date pairs actually belong is still decided by buildWeekendPool --
+  // the runner screens the returned points by membership in the real pool
+  // rather than re-deriving a weekday rule here, so the two can never drift.
+  if (watch.poolType === "regular") {
+    const chunks = chunkDepartureWindow(watch.departStart, watch.departEnd);
+    const queries: CalendarQuery[] = [];
+    for (const city of watch.cities) {
+      for (const chunk of chunks) {
+        queries.push({ origin: watch.origin, destination: city.code, rangeStart: chunk.start, rangeEnd: chunk.end, tripLengthDays: WEEKEND_TRIP_DAYS });
+        if (city.nearby) {
+          queries.push({ origin: watch.origin, destination: city.code, rangeStart: chunk.start, rangeEnd: chunk.end, tripLengthDays: SATURDAY_VARIANT_DAYS });
+        }
+      }
+    }
+    return queries.length > 0 ? { queries } : null;
+  }
 
   // A trip must last at least a day. Overlapping windows push the arithmetic
   // negative, and buildSimplePool prices those return-before-departure pairs
@@ -109,14 +134,23 @@ export function planCalendarSweep(watch: NormalizedWatch): CalendarPlan | null {
 export function screenCalendarPoints(
   watch: NormalizedWatch,
   destination: string,
-  points: CalendarPricePoint[]
+  points: CalendarPricePoint[],
+  allowedComboKeys?: Set<string>
 ): ScreenedCombo[] {
   const screened: ScreenedCombo[] = [];
   for (const point of points) {
     if (!Number.isFinite(point.price)) continue;
     if (!point.returnDate) continue;
-    if (point.outboundDate < watch.departStart || point.outboundDate > watch.departEnd) continue;
-    if (point.returnDate < watch.returnStart || point.returnDate > watch.returnEnd) continue;
+    if (allowedComboKeys) {
+      // Weekend pools: the pool itself is the authority on which date pairs
+      // belong, so membership replaces the window check rather than
+      // supplementing it -- a Friday->Sunday pair can sit outside the return
+      // window as written and still be exactly what the pool asked for.
+      if (!allowedComboKeys.has(`${watch.origin}:${destination}:${point.outboundDate}:${point.returnDate}`)) continue;
+    } else {
+      if (point.outboundDate < watch.departStart || point.outboundDate > watch.departEnd) continue;
+      if (point.returnDate < watch.returnStart || point.returnDate > watch.returnEnd) continue;
+    }
     screened.push({
       combo: {
         watchId: watch.id,
