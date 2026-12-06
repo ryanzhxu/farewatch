@@ -43,6 +43,16 @@ describe("PREVIEW_EMAILS", () => {
     expect(new Set(subjects).size).toBe(subjects.length);
   });
 
+  // The previews exist to show what production sends. A preview set that only
+  // ever renders one L2 colour band would hide two thirds of the design.
+  it("exercises every L2 band: nonstop, tight and long", () => {
+    const html = render().map((r) => r.html).join("");
+    expect(html).toContain("Nonstop");
+    expect(html).toContain("YYC 40m");
+    expect(html).toContain("YXE 6h55");
+    expect(html).toContain("#9A5B00");
+  });
+
   it("marks every preview so a fabricated fare cannot be mistaken for a real one", () => {
     for (const r of render()) {
       expect(r.html).toContain("Preview");
