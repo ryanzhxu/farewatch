@@ -21,6 +21,9 @@ export interface WatchInput {
   bccEmail?: string;
   priorityWeight: number;
   requireSaturdayArrival?: boolean;
+  // Trip length in nights. Both null means "any length the windows allow".
+  tripLengthMin?: number | null;
+  tripLengthMax?: number | null;
   medianThresholdPct?: number;
   poolType?: "priority" | "regular";
   reportEverySearch?: boolean;
@@ -44,6 +47,8 @@ interface WatchRow {
   require_saturday_arrival: number;
   median_threshold_pct: number | null;
   pool_type: string | null;
+  trip_length_min: number | null;
+  trip_length_max: number | null;
   report_every_search: number;
   unsubscribe_token: string | null;
   public_ref: string | null;
@@ -102,6 +107,8 @@ function normalizeRow(row: WatchRow): Watch {
     requireSaturdayArrival: row.require_saturday_arrival === 1,
     medianThresholdPct: row.median_threshold_pct,
     poolType: row.pool_type === "priority" || row.pool_type === "regular" ? row.pool_type : null,
+    tripLengthMin: row.trip_length_min ?? null,
+    tripLengthMax: row.trip_length_max ?? null,
     reportEverySearch: row.report_every_search === 1,
     unsubscribeToken: row.unsubscribe_token,
     searchRef: row.public_ref,
@@ -162,8 +169,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
   const now = new Date().toISOString();
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, report_every_search, unsubscribe_token, client_id, public_ref, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, trip_length_min, trip_length_max, report_every_search, unsubscribe_token, client_id, public_ref, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -182,6 +189,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       input.requireSaturdayArrival ? 1 : 0,
       input.medianThresholdPct ?? null,
       input.poolType ?? null,
+      input.tripLengthMin ?? null,
+      input.tripLengthMax ?? null,
       input.reportEverySearch ? 1 : 0,
       crypto.randomUUID().replace(/-/g, ""),
       clientId,
@@ -196,7 +205,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
 export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, report_every_search = ?, client_id = ?, updated_at = ?
+    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, trip_length_min = ?, trip_length_max = ?, report_every_search = ?, client_id = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -215,6 +224,8 @@ export async function updateWatch(env: Env, id: string, input: WatchInput): Prom
       input.requireSaturdayArrival ? 1 : 0,
       input.medianThresholdPct ?? null,
       input.poolType ?? null,
+      input.tripLengthMin ?? null,
+      input.tripLengthMax ?? null,
       input.reportEverySearch ? 1 : 0,
       clientId,
       new Date().toISOString(),

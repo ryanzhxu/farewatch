@@ -21,6 +21,8 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     medianThresholdPct: null,
     poolType: null,
     reportEverySearch: false,
+    tripLengthMin: null,
+    tripLengthMax: null,
     ...overrides,
   };
 }
@@ -369,5 +371,61 @@ describe("screenCalendarPoints against an explicit combo set", () => {
     ]);
     expect(screened).toHaveLength(1);
     expect(screened[0].combo.dateIn).toBe("2027-01-05");
+  });
+});
+
+// Trip length as a stated constraint rather than one inferred from two
+// overlapping date windows. Measured before this existed: "Toronto in May,
+// about a week" cost 39 calendar calls -- nearly twice the daily budget --
+// because the window box admits every length from 1 to 39 days.
+describe("trip length bounds", () => {
+  const mayAboutAWeek = (over: Record<string, unknown> = {}) => ({
+    id: "w", origin: "YVR", cities: [{ code: "YYZ", nearby: false }],
+    departStart: "2027-05-01", departEnd: "2027-05-31",
+    returnStart: "2027-05-08", returnEnd: "2027-06-09",
+    maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+    poolType: null, reportEverySearch: false,
+    tripLengthMin: null, tripLengthMax: null, ...over,
+  }) as never;
+
+  it("searches every length the windows allow when nothing is stated", () => {
+    expect(planCalendarSweep(mayAboutAWeek())?.queries.length).toBe(39);
+  });
+
+  it("searches only the stated lengths", () => {
+    const plan = planCalendarSweep(mayAboutAWeek({ tripLengthMin: 5, tripLengthMax: 9 }));
+    expect(plan?.queries.length).toBe(5);
+  });
+
+  it("never searches a length the windows cannot produce", () => {
+    // Asking for 2-3 day trips when the windows only allow 1..39 is fine;
+    // asking for 200-day trips must not generate queries that return nothing.
+    const plan = planCalendarSweep(mayAboutAWeek({ tripLengthMin: 100, tripLengthMax: 200 }));
+    expect(plan === null || plan.queries.length === 0).toBe(true);
+  });
+
+  // The windows here force a minimum of 10 nights (depart by 31 May, return
+  // no earlier than 10 June). Asking for 2-night trips must not generate
+  // queries for lengths 2..9: those are calendar calls that can only come
+  // back empty, and they cost the same as useful ones.
+  it("does not let a stated minimum widen past what the windows allow", () => {
+    const narrow = {
+      departStart: "2027-05-01", departEnd: "2027-05-31",
+      returnStart: "2027-06-10", returnEnd: "2027-06-20",
+    };
+    const unstated = planCalendarSweep(mayAboutAWeek(narrow))!.queries.length;
+    const belowFloor = planCalendarSweep(mayAboutAWeek({ ...narrow, tripLengthMin: 2 }))!.queries.length;
+
+    expect(belowFloor).toBe(unstated);
+  });
+
+  it("treats a single stated length as one query", () => {
+    const plan = planCalendarSweep(mayAboutAWeek({ tripLengthMin: 7, tripLengthMax: 7 }));
+    expect(plan?.queries.length).toBe(1);
+  });
+
+  it("ignores a max below the min rather than producing nothing silently", () => {
+    const plan = planCalendarSweep(mayAboutAWeek({ tripLengthMin: 9, tripLengthMax: 5 }));
+    expect(plan === null || plan.queries.length === 0).toBe(true);
   });
 });

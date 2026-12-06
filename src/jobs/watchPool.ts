@@ -13,6 +13,11 @@ export interface NormalizedWatch {
   requireSaturdayArrival: boolean;
   medianThresholdPct: number | null;
   poolType: "priority" | "regular" | null;
+  // Trip length in nights, when the watcher stated one. NULL on both means
+  // "any length the date windows allow", which is how every watch behaved
+  // before these existed.
+  tripLengthMin: number | null;
+  tripLengthMax: number | null;
   // When true, every search this watch performs gets reported to the owner
   // (never to recipientEmail/bccEmail) even when it's not a deal.
   reportEverySearch: boolean;

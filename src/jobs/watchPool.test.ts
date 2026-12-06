@@ -15,6 +15,8 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     medianThresholdPct: null,
     poolType: null,
     reportEverySearch: false,
+    tripLengthMin: null,
+    tripLengthMax: null,
     ...overrides,
   };
 }
