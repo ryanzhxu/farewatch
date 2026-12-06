@@ -5,7 +5,7 @@ import { PREVIEW_EMAILS } from "./lib/emailPreview";
 import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
 import { hcPing } from "./hcPing";
-import { findWatchByUnsubscribeToken, unsubscribeByToken } from "./lib/watches";
+import { findWatchByUnsubscribeToken, eraseByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
 
@@ -64,7 +64,7 @@ export default {
     if (unsubscribe) {
       const token = unsubscribe[1];
       if (request.method === "POST") {
-        const done = await unsubscribeByToken(env, token);
+        const done = await eraseByToken(env, token);
         if (!done) return new Response(renderUnsubscribeInvalid(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
         return new Response(renderUnsubscribeDone(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
       }

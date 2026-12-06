@@ -264,12 +264,48 @@ export async function findWatchByUnsubscribeToken(env: Env, token: string): Prom
 // running, and the recipient address is cleared. Pausing alone would leave the
 // address in place, so resuming the watch later would silently start mailing
 // someone who asked to be left alone.
-export async function unsubscribeByToken(env: Env, token: string): Promise<boolean> {
+/**
+ * Erases the person behind an unsubscribe token: every watch they have, their
+ * client record, and their request history.
+ *
+ * This replaces the old deactivate-and-null behaviour. That kept the clients
+ * row -- and the address in it -- so it stopped the mail without ever
+ * forgetting anyone, which is not erasure and could not be described as such.
+ *
+ * It erases EVERY watch for that person, not just the one whose link was
+ * clicked. That is the chosen behaviour, and the confirmation page has to say
+ * so plainly, because someone watching three routes would otherwise expect to
+ * lose one. The GET/POST split is what makes this safe: following the link
+ * only shows the page, and nothing happens until the button is pressed.
+ *
+ * price_checks are deliberately kept. They record a route, a date and a
+ * price -- no name, no address -- and they feed the rolling median every
+ * other watch depends on. Deleting them would degrade the product for
+ * everyone else while removing nothing personal.
+ */
+export async function eraseByToken(env: Env, token: string): Promise<boolean> {
   if (!token) return false;
-  const result = await env.DB.prepare(
-    `UPDATE watches SET active = 0, recipient_email = NULL, updated_at = ? WHERE unsubscribe_token = ?`
+
+  const watch = await env.DB.prepare(
+    `SELECT client_id, recipient_email FROM watches WHERE unsubscribe_token = ?`
   )
-    .bind(new Date().toISOString(), token)
-    .run();
-  return (result.meta.changes ?? 0) > 0;
+    .bind(token)
+    .first<{ client_id: number | null; recipient_email: string | null }>();
+  if (!watch) return false;
+
+  const normalised = (watch.recipient_email ?? "").trim().toLowerCase();
+
+  // Ordered so nothing is left orphaned if a later statement fails: watches
+  // reference the client, so they go first.
+  await env.DB.batch([
+    watch.client_id !== null
+      ? env.DB.prepare(`DELETE FROM watches WHERE client_id = ?`).bind(watch.client_id)
+      : env.DB.prepare(`DELETE FROM watches WHERE unsubscribe_token = ?`).bind(token),
+    env.DB.prepare(`DELETE FROM requests WHERE lower(trim(email)) = ?`).bind(normalised),
+    watch.client_id !== null
+      ? env.DB.prepare(`DELETE FROM clients WHERE id = ?`).bind(watch.client_id)
+      : env.DB.prepare(`SELECT 1`),
+  ]);
+
+  return true;
 }

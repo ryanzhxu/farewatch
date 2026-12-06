@@ -50,9 +50,11 @@ afterEach(() => vi.unstubAllGlobals());
 const req = (path: string, method = "GET", host = "farewatch.rxlab.workers.dev") =>
   new Request(`https://${host}${path}`, { method });
 
-const activeOf = (id: string) =>
-  (db.sqlite.prepare("SELECT active, recipient_email FROM watches WHERE id = ?").get(id) as
-    { active: number; recipient_email: string | null });
+// Unsubscribe now ERASES rather than deactivates, so the row is gone rather
+// than present-and-paused. undefined is the success case.
+const watchRow = (id: string) =>
+  db.sqlite.prepare("SELECT active, recipient_email FROM watches WHERE id = ?").get(id) as
+    { active: number; recipient_email: string | null } | undefined;
 
 // `stops` was parsed from SerpApi and silently discarded for months because
 // nothing downstream asserted on it. This is the test that would have caught
@@ -150,12 +152,13 @@ describe("E2E · unsubscribing actually stops the mail", () => {
     // 2. They open the link. GET must not act.
     const page = await worker.fetch(req(`/u/${TOKEN_A}`), env as never);
     expect(page.status).toBe(200);
-    expect(activeOf("w-a").active).toBe(1);
+    expect(watchRow("w-a").active).toBe(1);
 
     // 3. They confirm.
     const done = await worker.fetch(req(`/u/${TOKEN_A}`, "POST"), env as never);
     expect(done.status).toBe(200);
-    expect(activeOf("w-a")).toEqual({ active: 0, recipient_email: null });
+    // Erased, not paused: the row itself is gone.
+    expect(watchRow("w-a")).toBeUndefined();
 
     // 4. The sweep must never reach them again. THIS is the leak that matters.
     net.emails.length = 0;
@@ -187,8 +190,9 @@ describe("E2E · unsubscribing actually stops the mail", () => {
 
     await worker.fetch(req(`/u/${TOKEN_A}`, "POST"), env as never);
 
-    expect(activeOf("w-a").active).toBe(0);
-    expect(activeOf("w-b")).toEqual({ active: 1, recipient_email: OTHER });
+    expect(watchRow("w-a")).toBeUndefined();
+    // One person's link must never reach another person's data.
+    expect(watchRow("w-b")).toEqual({ active: 1, recipient_email: OTHER });
   });
 
   it("404s an unknown token instead of hinting that it almost matched", async () => {
@@ -197,7 +201,7 @@ describe("E2E · unsubscribing actually stops the mail", () => {
       const res = await worker.fetch(req(`/u/${bogus}`, "POST"), env as never);
       expect(res.status).toBe(404);
     }
-    expect(activeOf("w-a").active).toBe(1);
+    expect(watchRow("w-a").active).toBe(1);
   });
 
   it("serves a real page on a dead link, not bare error text", async () => {
