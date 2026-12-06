@@ -99,6 +99,24 @@ for that specific outbound+return pairing) requires a second call passing back t
 `src/providers/serpapi.ts`). `searchWithRetry` in `src/lib/quota.ts` takes an optional search
 function so the same account-fallback logic covers both call shapes.
 
+### A note on names
+
+The app is **Farewatch**. Three older names survive on purpose, and none of
+them is a straggler to be tidied up:
+
+- **`cheap-flights-tracker-db`** — the D1 database. Cloudflare cannot rename a
+  D1 database in place; changing it means creating a new one and migrating
+  every row, for no user-visible gain.
+- **`farewatcher.ryanxu.dev`** — kept as a live route alongside
+  `farewatch.ryanxu.dev`. Every unsubscribe link in an already-delivered email
+  points at it. Removing it would strand recipients who cannot opt out.
+- **Dated files under `docs/`** — design records describing what was true on
+  the date in their filename. Rewriting them to say "farewatch" would make the
+  record lie about when the rename happened.
+
+The GitHub repository is still `cheap-flights-tracker`; renaming it is safe
+(GitHub redirects the old URL) but has not been done.
+
 ## Setup
 
 ```bash
