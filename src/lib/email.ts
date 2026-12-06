@@ -34,6 +34,13 @@ export interface AlertEmailFields {
   // reporting a problem has a single thing to paste. Cosmetic: it resolves
   // nothing and authorises nothing.
   ref?: string;
+  // Set ONLY when dateOut/dateIn bound the WINDOW that was searched rather
+  // than a chosen itinerary -- the calendar screen priced every trip of this
+  // many days inside those bounds and none cleared the cap, so there is no
+  // itinerary to report. Without this the window rendered as the trip: a
+  // client saw "DEPART Sat, Dec 26 / RETURN Thu, Jun 24" above a note reading
+  // "for a 14-day trip", and the email contradicted itself.
+  searchWindowTripDays?: number;
 }
 
 function escapeAttr(str: string): string {
@@ -150,6 +157,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     unsubscribeUrl,
     screenedByCalendar,
     ref,
+    searchWindowTripDays,
   } = fields;
 
   // Built from structured fields only -- never from `note`. Inlining the note
@@ -167,7 +175,13 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // The dates carry the return leg as well as the departure, because trip
   // LENGTH is what distinguishes two watches on the same route -- a 10-day and
   // a 17-day window over YVR-YYZ produced identical subjects without it.
-  const shortDates = formatSubjectDates(dateOut, dateIn);
+  // A screening report's dates are a window, not a trip, so naming them would
+  // claim an itinerary that does not exist. The trip LENGTH is the honest and
+  // more useful thing anyway -- it is what tells two watches on one route apart.
+  const shortDates =
+    searchWindowTripDays !== undefined
+      ? `${searchWindowTripDays}-day trip`
+      : formatSubjectDates(dateOut, dateIn);
   const where = cityForIata(destination);
   const subject =
     price !== undefined
@@ -176,6 +190,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         // same thing in 14 fewer characters, which is what makes room for the
         // dates here, and a reader can tell at a glance this is not a deal.
         `No flights: ${where} · ${shortDates}`;
+
+  // Under a window the two dates are the bounds searched, so DEPART/RETURN
+  // would be a false statement about an itinerary nobody chose.
+  const dateLabels = searchWindowTripDays !== undefined ? ["EARLIEST", "LATEST"] : ["DEPART", "RETURN"];
 
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
@@ -330,8 +348,8 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           <td style="padding:22px 8px 0 8px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.rule}; border-bottom:1px solid ${C.rule};">
               <tr>
-                <td style="padding:12px 16px 0 0; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px;">DEPART</td>
-                <td style="padding:12px 0 0 16px; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px; border-left:1px solid ${C.rule};">RETURN</td>
+                <td style="padding:12px 16px 0 0; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px;">${dateLabels[0]}</td>
+                <td style="padding:12px 0 0 16px; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px; border-left:1px solid ${C.rule};">${dateLabels[1]}</td>
               </tr>
               <tr>
                 <td style="padding:2px 16px ${legTimesRow ? 0 : 14}px 0; font-family:${FONT}; font-size:15px; color:${C.ink}; font-weight:bold; vertical-align:top;">
