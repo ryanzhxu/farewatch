@@ -75,6 +75,27 @@ export function allocateCallsPerTick(watches: WeightedWatch[], callsPerTick: num
   }
 
   // Largest remainder, so the integers sum to exactly callsPerTick.
+  //
+  // A floor comes first. Largest-remainder rounding is stable, so the watch
+  // with the smallest need loses the remainder EVERY tick and is allocated
+  // zero forever -- in production that was a 3-call watch sitting at 0/day
+  // while a 16-call one took 14. "Slower" is an acceptable consequence of an
+  // over-subscribed budget; "never runs" is not, because the owner cannot
+  // tell it apart from a watch that is running and finding nothing.
+  //
+  // Only applies when there is a call for every watch that still wants one.
+  // Below that, the floor would have to invent budget, so weight decides who
+  // waits -- which is the correct answer when something genuinely must.
+  const wanting = need.filter((n) => n.need > 0);
+  const floorEach = wanting.length > 0 && callsPerTick >= wanting.length ? 1 : 0;
+  if (floorEach > 0) {
+    const spare = callsPerTick - wanting.length;
+    for (const n of wanting) {
+      // Keep the proportional shape for the part above the floor.
+      exact[n.id] = 1 + (spare > 0 ? ((exact[n.id] ?? 0) / callsPerTick) * spare : 0);
+    }
+  }
+
   const allocation: Record<string, number> = {};
   let allocated = 0;
   for (const n of need) {

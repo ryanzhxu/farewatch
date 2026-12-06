@@ -47,6 +47,37 @@ describe("allocateCallsPerTick", () => {
     expect(a.a).toBe(1);
   });
 
+  // THE production case, 2026-12-06. Three active watches, 21 calls/day:
+  // ruther_yyz needs 16 calls a sweep, shlok 7, the fly-for-fun watch 3.
+  // Water-filling plus largest-remainder handed ruther 14/day, shlok 7 and
+  // the small one ZERO -- not "slower", but never. A watch that never runs is
+  // worse than every watch running late, because the owner cannot tell it
+  // apart from a watch that is running and finding nothing.
+  it("never starves a watch that still has need, when there is a call for each", () => {
+    const a = allocateCallsPerTick([w("ruther", 1, 16), w("shlok", 3, 7), w("fun", 1, 3)], 3);
+
+    expect(a.ruther).toBeGreaterThan(0);
+    expect(a.shlok).toBeGreaterThan(0);
+    expect(a.fun).toBeGreaterThan(0);
+    expect(total(a)).toBe(3);
+  });
+
+  it("still gives the heavier watch more once everyone has one", () => {
+    const a = allocateCallsPerTick([w("big", 1, 70), w("small", 1, 7)], 3);
+
+    expect(a.small).toBeGreaterThan(0);
+    expect(a.big).toBeGreaterThan(a.small);
+  });
+
+  // The floor cannot invent budget. With fewer calls than watches, somebody
+  // must wait -- but it must be weight that decides, not a rounding artefact.
+  it("gives the budget to the heaviest when there are fewer calls than watches", () => {
+    const a = allocateCallsPerTick([w("a", 1, 21), w("b", 1, 21), w("c", 9, 21), w("d", 1, 21)], 2);
+
+    expect(total(a)).toBe(2);
+    expect(a.c).toBeGreaterThan(0);
+  });
+
   it("always allocates exactly the tick's budget", () => {
     for (const watches of [
       [w("a", 1, 5)],
