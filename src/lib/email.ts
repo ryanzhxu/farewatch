@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { ALERTS } from "../config";
+import { cityForIata } from "./airportSearch";
 
 export interface AlertEmailFields {
   jobLabel: string;
@@ -69,6 +70,14 @@ const C = {
 // not the typeface.
 const FONT = "'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
+// "26 Dec" -- no weekday, no year. The subject has about 35 characters before
+// a phone truncates it, and the body carries the full weekday date already.
+const SUBJECT_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
 const WEEKDAY_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   month: "short",
@@ -124,11 +133,19 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // produced 183-character subjects, and a phone shows about 35: the reader
   // got "Checked: YVR to YYZ — Screened 1 da…", which says nothing. The detail
   // belongs in the body, where it already is.
-  const subject = isDeal
-    ? `${jobLabel}: $${price} CAD`
-    : price !== undefined
-      ? `Checked: ${jobLabel} ($${price} CAD)`
-      : `Checked: ${jobLabel} — no flights`;
+  //
+  // Price first, because the price is the only thing that decides whether the
+  // email gets opened, and it must survive truncation. Then the destination
+  // CITY -- the recipients are friends, not aviation people, and YYZ means
+  // nothing to them -- then the departure date. Origin is deliberately absent:
+  // it is constant for a given search and already the first thing in the body.
+  // "CAD" is gone too; everything this app quotes is CAD, and the body says so.
+  const shortDate = SUBJECT_DATE_FORMAT.format(new Date(`${dateOut}T00:00:00Z`));
+  const where = cityForIata(destination);
+  const subject =
+    price !== undefined
+      ? `${isDeal ? "" : "Checked: "}$${price} to ${where} · ${shortDate}`
+      : `Checked: ${where} · no flights`;
 
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);

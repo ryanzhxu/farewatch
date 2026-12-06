@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { searchAirports } from "./airportSearch";
+import { searchAirports, cityForIata } from "./airportSearch";
 
 describe("searchAirports", () => {
   it("puts an exact IATA code first", () => {
@@ -57,5 +57,23 @@ describe("searchAirports", () => {
 
   it("returns nothing when there is genuinely no match", () => {
     expect(searchAirports("zzzzqqqq")).toEqual([]);
+  });
+});
+
+describe("cityForIata", () => {
+  it("resolves a code to the city a non-traveller would recognise", () => {
+    expect(cityForIata("YYZ")).toBe("Toronto");
+    expect(cityForIata("HKG")).toBe("Hong Kong");
+  });
+
+  it("accepts lowercase and surrounding whitespace", () => {
+    expect(cityForIata(" yvr ")).toBe("Vancouver");
+  });
+
+  // An unknown code must not render as "undefined" or an empty gap in a
+  // subject line -- the raw code is still readable, just less friendly.
+  it("falls back to the code itself when it is not in the dataset", () => {
+    expect(cityForIata("ZZZ")).toBe("ZZZ");
+    expect(cityForIata("")).toBe("");
   });
 });

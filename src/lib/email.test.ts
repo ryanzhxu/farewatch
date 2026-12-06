@@ -2,6 +2,50 @@ import { describe, it, expect } from "vitest";
 import { renderAlertEmail } from "./email";
 
 describe("renderAlertEmail", () => {
+  // The subject is the only part most people read: a phone list shows about
+  // 35 characters. It carries the three things that decide whether the email
+  // gets opened -- price, where to, and when -- and nothing else. City names
+  // rather than IATA codes, because the recipients are not aviation people
+  // and "YYZ" means nothing to them.
+  describe("subject", () => {
+    const base = {
+      origin: "YVR", destination: "YYZ", jobLabel: "YVR to YYZ",
+      dateOut: "2026-12-26", dateIn: "2027-01-05",
+    };
+
+    it("leads with the price and the destination city on a deal", () => {
+      const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: true, dealPct: 40, medianPrice: 820 });
+      expect(subject).toBe("$495 to Toronto \u00b7 26 Dec");
+    });
+
+    it("marks a status check with one short prefix and keeps the same shape", () => {
+      const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: false });
+      expect(subject).toBe("Checked: $495 to Toronto \u00b7 26 Dec");
+    });
+
+    it("says there were no flights rather than showing a price of nothing", () => {
+      const { subject } = renderAlertEmail({ ...base, isDeal: false, note: "No flights found for these dates." });
+      expect(subject).toBe("Checked: Toronto \u00b7 no flights");
+    });
+
+    it("stays inside a phone's subject preview", () => {
+      const { subject } = renderAlertEmail({ ...base, price: 1234, isDeal: false });
+      expect(subject.length).toBeLessThanOrEqual(40);
+    });
+
+    it("never carries the note body, however long that note is", () => {
+      const note = "Screened 1 day pair over 180 days; cheapest calendar estimate was $495.";
+      const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: false, note });
+      expect(subject).not.toContain("Screened");
+      expect(subject).not.toContain("180");
+    });
+
+    it("falls back to the airport code when the destination is not a known airport", () => {
+      const { subject } = renderAlertEmail({ ...base, destination: "ZZZ", price: 495, isDeal: true });
+      expect(subject).toContain("to ZZZ");
+    });
+  });
+
   it("renders a deal email with price, badge, and CTA", () => {
     const { subject, html } = renderAlertEmail({
       jobLabel: "YVR to Hong Kong", origin: "YVR", destination: "HKG",
