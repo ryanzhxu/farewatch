@@ -1,0 +1,174 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import { createTestEnv, type TestDb } from "./fakeD1";
+import {
+  createRequest, pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep,
+} from "../src/lib/requests";
+import { listAllWatches, setWatchActive } from "../src/lib/watches";
+import worker from "../src/index";
+
+let env: never;
+let db: TestDb;
+
+const ask = (over: Partial<Record<string, unknown>> = {}) => ({
+  name: "Priya N.", email: "priya@example.com", origin: "YVR",
+  destinations: ["YYZ"], departStart: "2027-04-01", departEnd: "2027-06-30",
+  returnStart: "2027-04-10", returnEnd: "2027-07-10", maxPriceCad: 1100,
+  ...over,
+}) as never;
+
+beforeEach(() => {
+  const made = createTestEnv();
+  env = made.env as never;
+  db = made.db;
+});
+
+describe("requests queue", () => {
+  it("records an incoming request as pending and costing nothing yet", async () => {
+    await createRequest(env, ask());
+    const pending = await pendingRequests(env);
+
+    expect(pending).toHaveLength(1);
+    expect(pending[0].status).toBe("pending");
+    // The whole point of a separate table: an unapproved ask reserves no
+    // budget and creates no watch.
+    expect(await listAllWatches(env)).toHaveLength(0);
+  });
+
+  it("quotes what a request would cost per sweep before anyone approves it", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+
+    expect(one.callsPerSweep).toBeGreaterThan(0);
+  });
+
+  it("quotes more for a request naming more destinations", async () => {
+    await createRequest(env, ask({ destinations: ["YYZ"] }));
+    await createRequest(env, ask({ email: "b@example.com", destinations: ["YYZ", "YUL", "YOW", "YHZ"] }));
+    const [small, big] = (await pendingRequests(env)).sort((a, b) => a.callsPerSweep - b.callsPerSweep);
+
+    expect(big.callsPerSweep).toBeGreaterThan(small.callsPerSweep);
+  });
+
+  it("turns an approved request into a real watch for that person", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+
+    const watchId = await approveRequest(env, one.id);
+    const watches = await listAllWatches(env);
+
+    expect(watchId).toBeTruthy();
+    expect(watches).toHaveLength(1);
+    expect(watches[0].recipientEmail).toBe("priya@example.com");
+    expect(await pendingRequests(env)).toHaveLength(0);
+  });
+
+  // Approving twice would silently create a second watch and double the cost.
+  it("refuses to approve the same request twice", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+    await approveRequest(env, one.id);
+
+    // Asserting only "it threw" passed even when the guard was removed, because
+    // reading .name off an undefined request throws a TypeError too. Pin the
+    // message so only the intended refusal counts.
+    await expect(approveRequest(env, one.id)).rejects.toThrow(/not pending/);
+    expect(await listAllWatches(env)).toHaveLength(1);
+  });
+
+  it("keeps a rejected request as a record rather than deleting it", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+
+    await rejectRequest(env, one.id);
+
+    expect(await pendingRequests(env)).toHaveLength(0);
+    expect(await listAllWatches(env)).toHaveLength(0);
+    const row = db.sqlite.prepare("SELECT status, decided_at FROM requests WHERE id = ?").get(one.id) as
+      { status: string; decided_at: string | null };
+    expect(row.status).toBe("rejected");
+    expect(row.decided_at).toBeTruthy();
+  });
+
+  // A paused watch spends nothing. Counting it as committed would make the
+  // budget look fuller than it is and push a reviewer to reject something
+  // they could actually afford.
+  it("does not count a paused watch as committed capacity", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+    const watchId = await approveRequest(env, one.id);
+    expect(await committedCallsPerSweep(env)).toBeGreaterThan(0);
+
+    await setWatchActive(env, watchId, false);
+
+    expect(await committedCallsPerSweep(env)).toBe(0);
+  });
+
+  // The capacity bar in the design needs this: what the ACTIVE watches
+  // already commit, so the reviewer can see whether an approval fits.
+  it("reports what active watches already commit per sweep", async () => {
+    expect(await committedCallsPerSweep(env)).toBe(0);
+
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+    const quoted = one.callsPerSweep;
+    await approveRequest(env, one.id);
+
+    expect(await committedCallsPerSweep(env)).toBe(quoted);
+  });
+});
+
+// The queue ships as an HTTP surface, so the contract the page consumes is
+// what has to hold -- not just the library functions underneath it.
+describe("requests queue over the admin API", () => {
+  const ADMIN = "https://farewatch.ryanxu.dev";
+  const auth = { Authorization: `Basic ${btoa("admin:pw")}` };
+
+  it("serves pending requests with capacity figures", async () => {
+    await createRequest(env, ask());
+    const res = await worker.fetch(new Request(`${ADMIN}/api/requests`, { headers: auth }), env as never);
+    const body = await res.json() as never;
+
+    expect(res.status).toBe(200);
+    expect(body.requests).toHaveLength(1);
+    expect(body.capacity.perTick).toBeGreaterThan(0);
+    expect(body.capacity.pendingTotal).toBe(body.requests[0].callsPerSweep);
+  });
+
+  it("requires the admin password", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN}/api/requests`), env as never);
+    expect(res.status).toBe(401);
+  });
+
+  it("approves over HTTP and creates the watch", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+    const res = await worker.fetch(
+      new Request(`${ADMIN}/api/requests/${one.id}/approve`, { method: "POST", headers: auth }), env as never);
+
+    expect(res.status).toBe(200);
+    expect(await listAllWatches(env)).toHaveLength(1);
+  });
+
+  it("answers 409 rather than 500 when a request is already decided", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+    await approveRequest(env, one.id);
+
+    const res = await worker.fetch(
+      new Request(`${ADMIN}/api/requests/${one.id}/approve`, { method: "POST", headers: auth }), env as never);
+
+    expect(res.status).toBe(409);
+    expect(await listAllWatches(env)).toHaveLength(1);
+  });
+
+  it("rejects over HTTP without creating a watch", async () => {
+    await createRequest(env, ask());
+    const [one] = await pendingRequests(env);
+    const res = await worker.fetch(
+      new Request(`${ADMIN}/api/requests/${one.id}/reject`, { method: "POST", headers: auth }), env as never);
+
+    expect(res.status).toBe(200);
+    expect(await listAllWatches(env)).toHaveLength(0);
+    expect(await pendingRequests(env)).toHaveLength(0);
+  });
+});
