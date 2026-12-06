@@ -1,12 +1,9 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  // Still the old name deliberately. Renaming a Worker does not rename it --
-  // `wrangler deploy` creates a second Worker and leaves this one running its
-  // crons, which would mail duplicate alerts (the watch path has no
-  // alreadyAlerted guard, unlike cxWatch.ts). The rename is its own migration:
-  // new Worker, five `wrangler secret put` calls, add the custom domain, then
-  // delete this one. Brand naming everywhere else is already "Farewatch".
-  "name": "cheap-flights-tracker",
+  // Renamed 2026-12-05. See docs: a Worker rename is a migration, not an
+  // edit -- this deploy CREATES "farewatch" and leaves "cheap-flights-tracker"
+  // running until it is deleted by hand.
+  "name": "farewatch",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-11",
   "compatibility_flags": ["nodejs_compat"],
@@ -21,9 +18,12 @@
   "triggers": {
     "crons": ["0 0,3,7,10,14,17,21 * * *"]
   },
-  // Moves to farewatch.ryanxu.dev with the Worker rename above, not before --
-  // src/index.ts gates /admin on this exact hostname, so changing one without
-  // the other breaks admin access.
-  "routes": [{ "pattern": "farewatcher.ryanxu.dev", "custom_domain": true }],
+  // farewatcher.ryanxu.dev is kept alongside the new name on purpose: every
+  // alert already delivered carries an unsubscribe link pointing at it, and
+  // those must keep resolving. src/index.ts treats both as the admin surface.
+  "routes": [
+    { "pattern": "farewatch.ryanxu.dev", "custom_domain": true },
+    { "pattern": "farewatcher.ryanxu.dev", "custom_domain": true }
+  ],
   "workers_dev": true
 }
