@@ -1,46 +1,65 @@
-import { describe, it } from "vitest";
-import { renderAlertEmail, sendAlert } from "./email";
-import { ALERTS } from "../config";
-import type { Env } from "../env";
+import { describe, it, expect } from "vitest";
+import { PREVIEW_EMAILS } from "./emailPreview";
+import { renderAlertEmail } from "./email";
 
-declare const process: { env: Record<string, string | undefined> };
+// The preview endpoint used to send ONE fabricated deal that always carried a
+// "38% OFF USUAL" badge. Two problems: production only produces that badge
+// when the watch has a median threshold AND enough price history, so the
+// preview showed a layout many real emails never use; and the three status
+// shapes -- price found, no flights, nothing near the cap -- were unreachable
+// from it entirely. Previewing a format that production does not send is
+// worse than not previewing at all.
+describe("PREVIEW_EMAILS", () => {
+  const render = () => PREVIEW_EMAILS.map((p) => ({ ...p, ...renderAlertEmail(p.fields) }));
 
-// Renders and sends the real template with no SerpApi call, so the footer
-// treatment can be checked in an actual mail client for free. Values are from
-// the live sweep on 2026-12-05; flight times are omitted rather than invented,
-// and the template already handles their absence.
-describe.skipIf(!process.env.LIVE_EMAIL)("email preview", () => {
-  it("sends a calendar-screened deal alert to the owner", async () => {
-    const env = { RESEND_API_KEY: process.env.RESEND_API_KEY } as Env;
-    const { subject, html } = renderAlertEmail({
-      jobLabel: "YVR to YYZ",
-      origin: "YVR",
-      destination: "YYZ",
-      dateOut: "2026-12-26",
-      dateIn: "2027-01-11",
-      price: 495,
-      isDeal: true,
-      screenedByCalendar: true,
-      unsubscribeUrl: `${ALERTS.publicBaseUrl}/u/${"0".repeat(32)}`,
-    });
-    await sendAlert(env, `[new look] ${subject}`, html);
-    console.log(`SENT deal preview -> ${ALERTS.toEmail}`);
-  }, 60_000);
+  it("covers every shape production can send", () => {
+    expect(PREVIEW_EMAILS.map((p) => p.label)).toEqual([
+      "deal, median known",
+      "deal, no median configured",
+      "status check, price found",
+      "status check, no flights",
+      "screening report, nothing near the cap",
+    ]);
+  });
 
-  it("sends the non-deal search report too", async () => {
-    const env = { RESEND_API_KEY: process.env.RESEND_API_KEY } as Env;
-    const { subject, html } = renderAlertEmail({
-      jobLabel: "YVR to YYZ",
-      origin: "YVR",
-      destination: "YYZ",
-      dateOut: "2026-12-19",
-      dateIn: "2027-01-12",
-      price: 773,
-      isDeal: false,
-      screenedByCalendar: true,
-      note: "Screened 1 date pair for a 24-day trip. Cheapest in-window was $773 CAD, above the $500 cap, so no second call was spent.",
-    });
-    await sendAlert(env, `[new look] ${subject}`, html);
-    console.log(`SENT report preview -> ${ALERTS.toEmail}`);
-  }, 60_000);
+  it("includes a deal both with and without the discount badge", () => {
+    const withBadge = render().filter((r) => r.html.includes("OFF USUAL"));
+    expect(withBadge).toHaveLength(1);
+    expect(withBadge[0].label).toBe("deal, median known");
+  });
+
+  it("produces each of the three subject forms", () => {
+    const subjects = render().map((r) => r.subject);
+    expect(subjects.filter((s) => s.startsWith("Checked: "))).toHaveLength(2);
+    expect(subjects.filter((s) => s.startsWith("No flights: "))).toHaveLength(1);
+    expect(subjects.filter((s) => s.startsWith("$"))).toHaveLength(2);
+  });
+
+  it("marks every preview so a fabricated fare cannot be mistaken for a real one", () => {
+    for (const r of render()) {
+      expect(r.html).toContain("Preview");
+    }
+  });
+
+  it("carries the client-facing footer, so the preview shows what a client sees", () => {
+    for (const r of render()) {
+      expect(r.html).toContain("Unsubscribe");
+      expect(r.html).toMatch(/FW-[0-9A-Z]{4}-[0-9A-Z]{4}/);
+    }
+  });
+
+  // A preview that could actually unsubscribe a real watch would be a trap:
+  // these land in the owner's inbox and get clicked while checking layout.
+  it("cannot unsubscribe anything real", () => {
+    for (const p of PREVIEW_EMAILS) {
+      expect(p.fields.unsubscribeUrl).toContain("/u/preview");
+    }
+  });
+
+  it("uses the real renderer, so a format change cannot bypass the preview", () => {
+    for (const r of render()) {
+      expect(r.html).toContain("DM Sans");
+      expect(r.subject.length).toBeGreaterThan(0);
+    }
+  });
 });
