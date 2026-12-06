@@ -112,6 +112,26 @@ export function renderAdminPage(): string {
   .ac-list.open { display: block; }
   .ac-item { padding: 9px 12px; cursor: pointer; font-size: 13px; }
   .ac-item:hover, .ac-item.active { background: var(--tint); }
+
+  /* Review queue. Hidden entirely when nothing is pending -- an empty table
+     with headings reads as a broken feature rather than an idle one. */
+  .queue { margin: 26px 0 8px; }
+  .queue h2 { font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  .cap { background: #fff; border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+  .cap-head { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  .cap-head strong { color: var(--ink); letter-spacing: 0; text-transform: none; font-size: 14px; }
+  .cap-bar { height: 8px; border-radius: 999px; background: var(--rule); margin: 10px 0 8px; overflow: hidden; }
+  .cap-fill { height: 100%; background: var(--accent); }
+  .cap-note { font-size: 12px; color: var(--muted); }
+  .cap-note.over { color: #9A5B00; font-weight: 600; }
+  table.q { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.q th { text-align: left; font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); padding: 0 10px 8px 0; font-weight: 600; }
+  table.q td { padding: 12px 10px 12px 0; border-top: 1px solid var(--rule); vertical-align: middle; }
+  table.q .who b { display: block; }
+  table.q .who span { color: var(--muted); font-size: 11px; }
+  table.q .route { font-weight: 700; }
+  table.q .dim { color: var(--muted); }
+  table.q .cost.heavy { font-weight: 700; color: #9A5B00; }
   .ac-item .code { font-weight: 700; margin-right: 7px; }
   .ac-item .where { color: var(--muted); font-size: 12px; }
   .ac-empty { padding: 10px 12px; color: var(--muted); font-size: 12px; }
@@ -132,6 +152,19 @@ export function renderAdminPage(): string {
     <button class="primary" onclick="openForm()">+ New watch</button>
   </header>
   <div class="budget" id="budgetLine">&nbsp;</div>
+
+  <section class="queue" id="queue" style="display:none;">
+    <h2>Pending requests</h2>
+    <div class="cap">
+      <div class="cap-head"><span>Committed capacity</span><strong id="capText">&nbsp;</strong></div>
+      <div class="cap-bar"><div class="cap-fill" id="capFill" style="width:0%"></div></div>
+      <div class="cap-note" id="capNote">&nbsp;</div>
+    </div>
+    <table class="q">
+      <thead><tr><th>Person</th><th>Route</th><th>Departure window</th><th>Cost per sweep</th><th></th></tr></thead>
+      <tbody id="queueRows"></tbody>
+    </table>
+  </section>
 
   <div class="cards" id="cards"></div>
 
@@ -285,6 +318,55 @@ async function loadWatches() {
   const active = data.watches.filter((w) => w.active).length;
   document.getElementById("budgetLine").textContent =
     data.watches.length + " watches · " + active + " active · 21 searches/day shared";
+}
+
+async function loadRequests() {
+  const res = await fetch("/admin/api/requests");
+  const { requests, capacity } = await res.json();
+  const section = document.getElementById("queue");
+
+  // An empty table with headings reads as a broken feature rather than an
+  // idle one, so the whole section disappears when nothing is pending.
+  if (!requests.length) { section.style.display = "none"; return; }
+  section.style.display = "";
+
+  const perDay = capacity.perTick * 7;
+  document.getElementById("capText").textContent =
+    capacity.committed + " of " + perDay + " searches/day";
+  document.getElementById("capFill").style.width =
+    Math.min(100, Math.round((capacity.committed / perDay) * 100)) + "%";
+
+  // The number that actually decides the review: whether saying yes to
+  // everything would exceed what a day can pay for.
+  const over = capacity.committed + capacity.pendingTotal > perDay;
+  const note = document.getElementById("capNote");
+  note.className = "cap-note" + (over ? " over" : "");
+  note.textContent = over
+    ? "Approving all " + requests.length + " pending would add " + capacity.pendingTotal +
+      " calls/sweep \u2014 more than today's budget allows."
+    : "Approving all " + requests.length + " pending would add " + capacity.pendingTotal + " calls/sweep.";
+
+  document.getElementById("queueRows").innerHTML = requests.map((r) => {
+    const heavy = r.callsPerSweep > capacity.perTick;
+    return '<tr>' +
+      '<td class="who"><b>' + esc(r.name) + '</b><span>' + esc(r.email) + '</span></td>' +
+      '<td class="route">' + esc(r.origin) + ' \u2192 ' +
+        esc(r.destinations.length === 1 ? r.destinations[0] : r.destinations.length + " cities") + '</td>' +
+      '<td class="dim">' + fmt(r.departStart) + ' \u2013 ' + fmt(r.departEnd) + '</td>' +
+      '<td class="cost' + (heavy ? ' heavy' : '') + '">' + r.callsPerSweep + ' calls/sweep</td>' +
+      '<td style="text-align:right; white-space:nowrap;">' +
+        '<button class="primary" onclick="decide(\'' + r.id + '\', \'approve\')">Approve</button> ' +
+        '<button onclick="decide(\'' + r.id + '\', \'reject\')">Reject</button>' +
+      '</td></tr>';
+  }).join("");
+}
+
+async function decide(id, action) {
+  if (action === "approve" && !confirm("Approve this request? It starts spending SerpApi budget immediately.")) return;
+  const res = await fetch("/admin/api/requests/" + id + "/" + action, { method: "POST" });
+  if (!res.ok) { alert((await res.json()).error || "failed"); return; }
+  await loadRequests();
+  await loadWatches();
 }
 
 function destLabel(w) {
@@ -462,6 +544,7 @@ attachPicker(document.getElementById("origin"));
 document.getElementById("watchForm").addEventListener("submit", submitForm);
 document.getElementById("overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeForm(); });
 loadWatches();
+loadRequests();
 </script>
 </body>
 </html>`;
