@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { runCxWatch } from "./jobs/cxWatch";
 import { runHkgWatchTick } from "./jobs/hkgWatch";
+import { PREVIEW_EMAILS } from "./lib/emailPreview";
 import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
 import { hcPing } from "./hcPing";
@@ -99,27 +100,21 @@ export default {
       await runHkgWatchTick(env);
       return new Response("ok");
     }
-    // Sample "deal found" email with fabricated data, always sent to your own
-    // inbox (default `to` in sendAlert) -- for previewing the template without
-    // touching real SerpApi quota or any friend's inbox.
+    // Sends one email per shape the watch runner can produce -- see
+    // PREVIEW_EMAILS -- each through the real renderer, so previewing cannot
+    // drift from what clients receive. Always to your own inbox, and no
+    // SerpApi quota is touched. `?only=<n>` sends just one of them.
     if (url.pathname === "/run/test-email") {
-      const { subject, html } = renderAlertEmail({
-        jobLabel: "YVR to YYZ",
-        origin: "YVR",
-        destination: "YYZ",
-        dateOut: "2026-12-21",
-        dateIn: "2027-01-08",
-        price: 299,
-        isDeal: true,
-        dealPct: 38,
-        medianPrice: 482,
-        departureTime: "2026-12-21 06:05",
-        arrivalTime: "2026-12-21 14:20",
-        returnDepartureTime: "2027-01-08 18:10",
-        returnArrivalTime: "2027-01-08 21:45",
-      });
-      await sendAlert(env, subject, html);
-      return new Response("ok");
+      const only = url.searchParams.get("only");
+      const chosen = only === null ? PREVIEW_EMAILS : PREVIEW_EMAILS.slice(Number(only), Number(only) + 1);
+      if (chosen.length === 0) {
+        return new Response(`no such preview; 0-${PREVIEW_EMAILS.length - 1}`, { status: 400 });
+      }
+      for (const { fields } of chosen) {
+        const { subject, html } = renderAlertEmail(fields);
+        await sendAlert(env, subject, html);
+      }
+      return new Response(`sent ${chosen.length}: ${chosen.map((c) => c.label).join(", ")}`);
     }
     return new Response("farewatch worker is running");
   },

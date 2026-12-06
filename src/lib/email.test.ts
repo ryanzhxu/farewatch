@@ -57,6 +57,64 @@ describe("renderAlertEmail", () => {
     });
   });
 
+  // The subject and the body must name the same place the same way, and a
+  // price that appears in one must appear in the other. Both of these were
+  // broken in opposite directions: `note` doubled as a switch that suppressed
+  // the price block even when a price was known, and the body headline stayed
+  // on IATA codes after the subject moved to city names.
+  describe("consistency between subject and body", () => {
+    const base = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2026-12-21", dateIn: "2027-01-08",
+    };
+
+    it("shows a price in the body whenever the subject carries one", () => {
+      const withNote = {
+        ...base, price: 900, isDeal: false as const, searchWindowTripDays: 14,
+        note: "Screened 180 date pair(s) for a 14-day trip. Nothing near the cap.",
+      };
+      const { subject, html } = renderAlertEmail(withNote);
+      expect(subject).toContain("$900");
+      expect(html).toContain("&nbsp;CAD");
+      expect(html).toContain(">$900<");
+    });
+
+    it("still shows no price block when there is genuinely no price", () => {
+      const { subject, html } = renderAlertEmail({
+        ...base, isDeal: false, note: "No flights found for these dates.",
+      });
+      expect(subject).not.toMatch(/\$\d/);
+      expect(html).not.toContain("&nbsp;CAD");
+      expect(html).not.toContain("$0");
+    });
+
+    it("keeps the note's prose alongside the price rather than instead of it", () => {
+      const { html } = renderAlertEmail({
+        ...base, price: 900, isDeal: false, searchWindowTripDays: 14,
+        note: "Nothing near the cap.",
+      });
+      expect(html).toContain("Nothing near the cap.");
+      expect(html).toContain(">$900<");
+    });
+
+    it("names the destination city in the body, as the subject does", () => {
+      const { subject, html } = renderAlertEmail({ ...base, price: 299, isDeal: true });
+      expect(subject).toContain("Toronto");
+      expect(html).toContain("Toronto");
+      expect(html).toContain("Vancouver");
+    });
+
+    // Nearby-city watches search several airports that share one city name --
+    // Toronto is both YYZ and YTZ -- so the code has to stay visible or the
+    // email cannot say which airport the fare is actually from.
+    it("keeps the IATA codes visible alongside the city names", () => {
+      const { html } = renderAlertEmail({ ...base, destination: "YTZ", price: 299, isDeal: true });
+      // The codes must be VISIBLE TEXT. Asserting on "YTZ" alone passes on the
+      // Google Flights href, which is not something a reader can see.
+      expect(html).toContain("YVR &rarr; YTZ");
+    });
+  });
+
   describe("subject", () => {
     const base = {
       origin: "YVR", destination: "YYZ", jobLabel: "YVR to YYZ",
@@ -333,7 +391,9 @@ describe("Soft consumer theme", () => {
 
   it("leads with the route rather than the job label", () => {
     const { html } = renderAlertEmail(base);
-    const route = html.indexOf("YVR <span");
+    // The headline now leads with the city, with "YVR -> YYZ" on a second
+    // muted line; the assertion is still that the route precedes the price.
+    const route = html.indexOf("Vancouver <span");
     const price = html.indexOf("$495");
     expect(route).toBeGreaterThan(-1);
     expect(route).toBeLessThan(price);
