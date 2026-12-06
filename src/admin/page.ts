@@ -348,18 +348,29 @@ async function loadRequests() {
 
   document.getElementById("queueRows").innerHTML = requests.map((r) => {
     const heavy = r.callsPerSweep > capacity.perTick;
-    return '<tr>' +
-      '<td class="who"><b>' + esc(r.name) + '</b><span>' + esc(r.email) + '</span></td>' +
-      '<td class="route">' + esc(r.origin) + ' \u2192 ' +
-        esc(r.destinations.length === 1 ? r.destinations[0] : r.destinations.length + " cities") + '</td>' +
-      '<td class="dim">' + fmt(r.departStart) + ' \u2013 ' + fmt(r.departEnd) + '</td>' +
-      '<td class="cost' + (heavy ? ' heavy' : '') + '">' + r.callsPerSweep + ' calls/sweep</td>' +
-      '<td style="text-align:right; white-space:nowrap;">' +
-        '<button class="primary" onclick="decide(\'' + r.id + '\', \'approve\')">Approve</button> ' +
-        '<button onclick="decide(\'' + r.id + '\', \'reject\')">Reject</button>' +
-      '</td></tr>';
+    const dest = r.destinations.length === 1 ? r.destinations[0] : r.destinations.length + " cities";
+    // Single-quoted HTML attributes, double-quoted JS strings: nothing needs
+    // escaping, so there is no escape to get wrong. The previous version nested
+    // quotes inside an attribute inside a string inside a template literal and
+    // produced a syntax error that killed the WHOLE inline script, taking the
+    // watch cards down with it.
+    return "<tr>" +
+      "<td class='who'><b>" + esc(r.name) + "</b><span>" + esc(r.email) + "</span></td>" +
+      "<td class='route'>" + esc(r.origin) + " \u2192 " + esc(dest) + "</td>" +
+      "<td class='dim'>" + fmt(r.departStart) + " \u2013 " + fmt(r.departEnd) + "</td>" +
+      "<td class='cost" + (heavy ? " heavy" : "") + "'>" + r.callsPerSweep + " calls/sweep</td>" +
+      "<td style='text-align:right; white-space:nowrap;'>" +
+        "<button class='primary' data-req='" + esc(r.id) + "' data-act='approve'>Approve</button> " +
+        "<button data-req='" + esc(r.id) + "' data-act='reject'>Reject</button>" +
+      "</td></tr>";
   }).join("");
 }
+
+// Delegated rather than inline onclick, for the same reason.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-req]");
+  if (btn) decide(btn.dataset.req, btn.dataset.act);
+});
 
 async function decide(id, action) {
   if (action === "approve" && !confirm("Approve this request? It starts spending SerpApi budget immediately.")) return;
