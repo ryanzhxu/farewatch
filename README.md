@@ -114,8 +114,10 @@ them is a straggler to be tidied up:
   the date in their filename. Rewriting them to say "farewatch" would make the
   record lie about when the rename happened.
 
-The GitHub repository is still `cheap-flights-tracker`; renaming it is safe
-(GitHub redirects the old URL) but has not been done.
+The GitHub repository is `ryanzhxu/farewatch`. It was renamed from
+`cheap-flights-tracker` on 2026-12-06; GitHub redirects the old URL, so any
+clone with the old remote keeps working, but `git remote set-url` is the
+tidier fix.
 
 ## Setup
 
