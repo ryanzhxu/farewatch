@@ -22,6 +22,7 @@ import {
 } from "./watchPool";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { reserveSerpApiCall, searchWithRetry, callWithAccountFallback } from "../lib/quota";
+import { recordRouteResult, deadRoutes, routeKey } from "../lib/routeHealth";
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
 import { logPriceCheck, recordAlert, getRollingMedian } from "../lib/db";
 import { consumeCursor } from "../lib/rotationCursor";
@@ -294,7 +295,12 @@ export async function runWatchOnce(env: Env, watchId: string, searched = new Map
     return runCalendarSweepOnce(env, watch, strategy.plan);
   }
 
-  const pool = poolFor(watch);
+  // A route that has returned nothing three searches running has no service,
+  // and re-searching it costs a SerpApi call to learn the same thing again.
+  // Filtered BEFORE the reservation, so a watch whose every destination is
+  // dead spends nothing at all rather than reserving and then idling.
+  const dead = await deadRoutes(env);
+  const pool = poolFor(watch).filter((c) => !dead.has(routeKey(c.origin, c.destination)));
   if (pool.length === 0) return;
 
   // Reservation happens before any pool/cursor state is touched, so a dead
@@ -324,6 +330,10 @@ export async function runWatchOnce(env: Env, watchId: string, searched = new Map
     `watch:${watch.id}`
   );
   searched.set(comboKey(combo), { combo, offers, priceInsights, paidByWatchId: watch.id });
+  // An expensive flight still proves the route exists, which is the only
+  // question route_health answers -- so this keys off the search returning
+  // ANYTHING, not off the price being good.
+  await recordRouteResult(env, combo.origin, combo.destination, offers.length > 0);
 
   if (offers.length) {
     const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
