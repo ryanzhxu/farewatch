@@ -36,11 +36,19 @@ export async function logPriceCheck(
     .run();
 }
 
+/**
+ * How far back a rolling median looks. Exported so the retention job can
+ * assert it never prunes inside this window -- deleting history the median
+ * still reads would silently change what "the usual price" means, and every
+ * deal decision after it.
+ */
+export const MEDIAN_WINDOW_DAYS = 180;
+
 export async function getRollingMedian(
   env: Env,
   origin: string,
   destination: string,
-  sinceDays = 180
+  sinceDays = MEDIAN_WINDOW_DAYS
 ): Promise<number | null> {
   const since = new Date(Date.now() - sinceDays * 86400000).toISOString();
   const { results } = await env.DB.prepare(

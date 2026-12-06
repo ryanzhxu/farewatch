@@ -59,7 +59,17 @@ export function createTestDb(): TestDb {
     run: async () => ({ meta: { changes: execute(sql, params).changes } }),
   });
 
-  return { DB: { prepare: (sql: string) => statement(sql) }, sqlite, statements };
+  // batch() is part of the real D1 API. The fake has to carry it, or the
+  // first production code that uses it fails here with "not a function",
+  // which looks like a bug in the code rather than a gap in the fake.
+  // Real D1 runs a batch as one transaction; sequential execution is faithful
+  // enough for the single-writer, single-test use here.
+  const DB = {
+    prepare: (sql: string) => statement(sql),
+    batch: async (stmts: { run: () => Promise<unknown> }[]) =>
+      Promise.all(stmts.map((st) => st.run())),
+  };
+  return { DB, sqlite, statements };
 }
 
 export interface FakeEnvOptions {
