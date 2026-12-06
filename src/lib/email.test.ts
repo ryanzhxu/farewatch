@@ -157,7 +157,7 @@ describe("renderAlertEmail", () => {
       const { html } = renderAlertEmail({
         ...base, outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }],
       });
-      expect(html).toContain("1 stop &middot; YXE");
+      expect(html).toContain("1 stop &middot; Saskatoon");
       expect(html).not.toContain("Nonstop");
     });
 
@@ -167,7 +167,7 @@ describe("renderAlertEmail", () => {
         outboundLayovers: [{ code: "YYC", minutes: 40 }, { code: "YUL", minutes: 95 }],
       });
       // Durations joined each connection as of the L2 design.
-      expect(html).toContain("2 stops &middot; YYC 40m, YUL 1h35");
+      expect(html).toContain("2 stops &middot; Calgary 40m, Montréal 1h35");
     });
 
     it("describes each leg independently", () => {
@@ -178,7 +178,7 @@ describe("renderAlertEmail", () => {
         returnStops: 1, returnLayovers: [{ code: "YYC", minutes: 40 }],
       });
       expect(html).toContain("Nonstop");
-      expect(html).toContain("1 stop &middot; YYC");
+      expect(html).toContain("1 stop &middot; Calgary");
     });
 
     // Screening reports and no-flight checks have no itinerary at all. A blank
@@ -214,33 +214,33 @@ describe("renderAlertEmail", () => {
 
     it("shows minutes under an hour", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 40 }] });
-      expect(html).toContain("1 stop &middot; YYC 40m");
+      expect(html).toContain("1 stop &middot; Calgary 40m");
     });
 
     it("shows hours and minutes over an hour", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }] });
-      expect(html).toContain("1 stop &middot; YXE 6h55");
+      expect(html).toContain("1 stop &middot; Saskatoon 6h55");
     });
 
     it("drops a zero minute remainder rather than writing 2h00", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 120 }] });
-      expect(html).toContain("1 stop &middot; YYC 2h");
+      expect(html).toContain("1 stop &middot; Calgary 2h");
       expect(html).not.toContain("2h00");
     });
 
     it("colours a sub-hour connection as tight", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 40 }] });
-      expect(html).toMatch(new RegExp(`color:${TIGHT}[^>]*>\\s*1 stop &middot; YYC 40m`));
+      expect(html).toMatch(new RegExp(`color:${TIGHT}[^>]*>\\s*1 stop &middot; Calgary 40m`));
     });
 
     it("colours a four-hour-plus connection as long", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }] });
-      expect(html).toMatch(new RegExp(`color:${TIGHT}[^>]*>\\s*1 stop &middot; YXE 6h55`));
+      expect(html).toMatch(new RegExp(`color:${TIGHT}[^>]*>\\s*1 stop &middot; Saskatoon 6h55`));
     });
 
     it("leaves a comfortable connection in the normal colour", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 130 }] });
-      expect(html).toMatch(new RegExp(`color:${NORMAL}[^>]*>\\s*1 stop &middot; YYC 2h10`));
+      expect(html).toMatch(new RegExp(`color:${NORMAL}[^>]*>\\s*1 stop &middot; Calgary 2h10`));
     });
 
     // The worst connection decides the colour: a 40m scramble is still a
@@ -250,13 +250,13 @@ describe("renderAlertEmail", () => {
         ...base, outboundStops: 2,
         outboundLayovers: [{ code: "YYC", minutes: 35 }, { code: "YWG", minutes: 120 }],
       });
-      expect(html).toContain("2 stops &middot; YYC 35m, YWG 2h");
+      expect(html).toContain("2 stops &middot; Calgary 35m, Winnipeg 2h");
       expect(html).toContain(TIGHT);
     });
 
     it("still renders when a layover has no duration", () => {
       const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 0 }] });
-      expect(html).toContain("1 stop &middot; YYC");
+      expect(html).toContain("1 stop &middot; Calgary");
     });
 
     it("keeps Nonstop in the normal colour", () => {

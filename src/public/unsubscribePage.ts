@@ -61,23 +61,22 @@ export function renderUnsubscribeConfirm(
   const dest = watch.cities.length === 1 ? watch.cities[0].code : `${watch.cities.length} destinations`;
   return SHELL(
     "Unsubscribe",
-    `<h1>Delete everything and stop the emails?</h1>
-  <p>This removes <strong>every search Farewatch runs for you</strong> &mdash; not just this one &mdash; along with your email address and any requests you have sent. It cannot be undone.</p>
+    `<h1>Stop watching?</h1>
+  <p>This will also permanently delete your email address and searches.</p>
   <div class="route">${escapeHtml(watch.origin)} → ${escapeHtml(dest)}</div>
   <div class="meta">${escapeHtml(watch.name)}</div>
   <form method="POST" action="/u/${encodeURIComponent(token)}">
-    <button type="submit">Yes, delete everything</button>
+    <button type="submit">Yes, stop watching</button>
   </form>
-  <p class="fine">Nothing has happened yet &mdash; opening this link changed nothing, and this only takes effect when you press the button.</p>`
+  <p class="fine">Opening this link changed nothing.</p>`
   );
 }
 
 export function renderUnsubscribeDone(): string {
   return SHELL(
     "Unsubscribed",
-    `<h1>Deleted.</h1>
-  <p>Every search Farewatch was running for you has been removed, along with your email address and any requests you had sent. You won't hear from us again.</p>
-  <p class="fine">Changed your mind? Nothing is kept, so there is nothing to restore &mdash; but you are welcome to sign up again from scratch at any time.</p>`
+    `<h1>Stopped.</h1>
+  <p>Your email address and every search you asked for have been deleted.</p>`
   );
 }
 
