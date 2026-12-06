@@ -49,8 +49,8 @@ describe("PREVIEW_EMAILS", () => {
   it("exercises every L2 band: nonstop, tight and long", () => {
     const html = render().map((r) => r.html).join("");
     expect(html).toContain("Nonstop");
-    expect(html).toContain("YYC 40m");
-    expect(html).toContain("YXE 6h55");
+    expect(html).toContain("Calgary 40m");
+    expect(html).toContain("Saskatoon 6h55");
     expect(html).toContain("#9A5B00");
   });
 

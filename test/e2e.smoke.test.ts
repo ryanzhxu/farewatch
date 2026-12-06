@@ -122,7 +122,7 @@ describe("E2E · a deal email says whether the flight is direct", () => {
     await runWatchesTick(env as never);
 
     const mail = (net.emails as { html: string }[])[0];
-    expect(mail.html).toContain("1 stop &middot; YXE");
+    expect(mail.html).toContain("1 stop &middot; Saskatoon");
     expect(mail.html).not.toContain("Nonstop");
   });
 

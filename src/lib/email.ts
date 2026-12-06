@@ -190,8 +190,13 @@ function renderStops(
   if (stops === 0) return { text: "Nonstop", colour: C.mintInk };
 
   const list = layovers ?? [];
+  // The CITY, not the airport code, for the same reason the subject says
+  // "Toronto" rather than "YYZ": the recipients are friends, not aviation
+  // people, and "YXE" tells them nothing about whether a six-hour sit is
+  // somewhere they would mind being. Falls back to the code when the airport
+  // is outside the dataset.
   const where = list
-    .map((l) => [l.code, formatLayoverMinutes(l.minutes)].filter(Boolean).join(" "))
+    .map((l) => [cityForIata(l.code), formatLayoverMinutes(l.minutes)].filter(Boolean).join(" "))
     .filter(Boolean)
     .join(", ");
   const label = `${stops} stop${stops === 1 ? "" : "s"}`;
