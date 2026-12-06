@@ -38,6 +38,18 @@ const footer = {
   preview: true as const,
 };
 
+// One per L2 colour band, so the previews exercise all three states rather
+// than only the one the first fixture happens to hit.
+const NONSTOP = { outboundStops: 0, outboundLayovers: [], returnStops: 0, returnLayovers: [] };
+const TIGHT = {
+  outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 40 }],
+  returnStops: 0, returnLayovers: [],
+};
+const LONG = {
+  outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }],
+  returnStops: 2, returnLayovers: [{ code: "YWG", minutes: 95 }, { code: "YYC", minutes: 130 }],
+};
+
 const legTimes = {
   departureTime: "2026-12-21 06:05",
   arrivalTime: "2026-12-21 14:20",
@@ -49,7 +61,7 @@ export const PREVIEW_EMAILS: PreviewEmail[] = [
   {
     // watchRunner.ts deal alert, median !== null -- badge and CTA.
     label: "deal, median known",
-    fields: { ...route, ...footer, ...legTimes, price: 412, isDeal: true, dealPct: 40, medianPrice: 689 },
+    fields: { ...route, ...footer, ...legTimes, ...NONSTOP, price: 412, isDeal: true, dealPct: 40, medianPrice: 689 },
   },
   {
     // Same alert for a watch with no medianThresholdPct: capped on price
@@ -59,12 +71,12 @@ export const PREVIEW_EMAILS: PreviewEmail[] = [
     // the badge/no-badge comparison, the reason both are sent, would be
     // invisible.
     label: "deal, no median configured",
-    fields: { ...route, ...footer, ...legTimes, price: 358, isDeal: true },
+    fields: { ...route, ...footer, ...legTimes, ...TIGHT, price: 358, isDeal: true },
   },
   {
     // reportEverySearch, a price was found but it is not a deal.
     label: "status check, price found",
-    fields: { ...route, ...footer, ...legTimes, price: 612, isDeal: false },
+    fields: { ...route, ...footer, ...legTimes, ...LONG, price: 612, isDeal: false },
   },
   {
     // reportEverySearch, the search returned no offers at all.
