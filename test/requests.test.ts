@@ -172,3 +172,56 @@ describe("requests queue over the admin API", () => {
     expect(await pendingRequests(env)).toHaveLength(0);
   });
 });
+
+// Wiring the subscribe form: it posts to the ADMIN endpoint for now, because
+// a public one would start collecting strangers' names, emails and travel
+// dates before a privacy policy exists.
+describe("creating a request over the admin API", () => {
+  const ADMIN = "https://farewatch.ryanxu.dev";
+  const auth = { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" };
+  const body = (over: Record<string, unknown> = {}) => JSON.stringify({
+    name: "Priya N.", email: "priya@example.com", origin: "YVR", destinations: ["YYZ"],
+    departStart: "2027-04-01", departEnd: "2027-06-30",
+    returnStart: "2027-04-10", returnEnd: "2027-07-10", maxPriceCad: 900, ...over,
+  });
+
+  const post = (b: string) =>
+    worker.fetch(new Request(`${ADMIN}/api/requests`, { method: "POST", headers: auth, body: b }), env as never);
+
+  it("accepts a well-formed request and queues it", async () => {
+    const res = await post(body());
+    expect(res.status).toBe(200);
+    expect(await pendingRequests(env)).toHaveLength(1);
+  });
+
+  it("requires the admin password", async () => {
+    const res = await worker.fetch(
+      new Request(`${ADMIN}/api/requests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: body() }),
+      env as never);
+    expect(res.status).toBe(401);
+  });
+
+  // Without validation the queue fills with rows that cannot become a watch,
+  // and the failure only shows up at approval time.
+  it("rejects a missing email", async () => {
+    expect((await post(body({ email: "" }))).status).toBe(400);
+    expect(await pendingRequests(env)).toHaveLength(0);
+  });
+
+  it("rejects an origin that is not an airport code", async () => {
+    expect((await post(body({ origin: "Vancouver" }))).status).toBe(400);
+  });
+
+  it("rejects a departure window that ends before it starts", async () => {
+    expect((await post(body({ departStart: "2027-06-30", departEnd: "2027-04-01" }))).status).toBe(400);
+  });
+
+  it("rejects a nonsense price", async () => {
+    expect((await post(body({ maxPriceCad: 0 }))).status).toBe(400);
+    expect((await post(body({ maxPriceCad: -5 }))).status).toBe(400);
+  });
+
+  it("rejects an empty destination list", async () => {
+    expect((await post(body({ destinations: [] }))).status).toBe(400);
+  });
+});
