@@ -35,6 +35,30 @@ describe("routing on the admin custom domain", () => {
     expect(body).toContain("sent");
   });
 
+  // The endpoint used to send all five previews on every bare call, so
+  // checking one layout change cost five emails. The noisy option should be
+  // the deliberate one.
+  it("sends exactly one preview on a bare call", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN_HOST}/run/test-email?token=token`), env as never);
+    const body = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(body).toMatch(/^sent 1: /);
+  });
+
+  it("sends the whole set only when asked", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN_HOST}/run/test-email?token=token&all=1`), env as never);
+    expect(await res.text()).toMatch(/^sent 5: /);
+  });
+
+  it("still sends a single named shape with only=", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN_HOST}/run/test-email?token=token&only=3`), env as never);
+    const body = await res.text();
+
+    expect(body).toMatch(/^sent 1: /);
+    expect(body).toContain("no flights");
+  });
+
   it("answers a bad /run/* token from the token gate, not the admin challenge", async () => {
     const res = await worker.fetch(new Request(`${ADMIN_HOST}/run/test-email?token=wrong`), env as never);
 

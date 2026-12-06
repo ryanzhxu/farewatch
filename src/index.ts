@@ -83,8 +83,14 @@ export default {
     // drift from what clients receive. Always to your own inbox, and no
     // SerpApi quota is touched. `?only=<n>` sends just one of them.
     if (url.pathname === "/run/test-email") {
+      // One by default. Sending all five on every bare call meant checking a
+      // single layout change cost five emails in the owner's inbox, so the
+      // noisy option is now the deliberate one: ?all=1.
       const only = url.searchParams.get("only");
-      const chosen = only === null ? PREVIEW_EMAILS : PREVIEW_EMAILS.slice(Number(only), Number(only) + 1);
+      const chosen =
+        url.searchParams.get("all") !== null
+          ? PREVIEW_EMAILS
+          : PREVIEW_EMAILS.slice(Number(only ?? 0), Number(only ?? 0) + 1);
       if (chosen.length === 0) {
         return new Response(`no such preview; 0-${PREVIEW_EMAILS.length - 1}`, { status: 400 });
       }
