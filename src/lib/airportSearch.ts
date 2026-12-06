@@ -24,6 +24,21 @@ const INDEX: Indexed[] = AIRPORTS.map((a) => ({
   fCity: fold(a.city),
 }));
 
+const CITY_BY_IATA = new Map(AIRPORTS.map((a) => [a.iata, a.city]));
+
+/**
+ * The city an IATA code serves, for anywhere a human reads the route rather
+ * than books it -- email subjects above all. "Toronto" is what a friend
+ * recognises; "YYZ" is what an airline's booking system does.
+ *
+ * Falls back to the code so an airport outside the dataset degrades to
+ * something still readable instead of a hole in the sentence.
+ */
+export function cityForIata(code: string): string {
+  const key = code.trim().toUpperCase();
+  return CITY_BY_IATA.get(key) ?? key;
+}
+
 function score(a: Indexed, q: string): number {
   if (a.fIata === q) return 100;
   if (a.fIata.startsWith(q)) return 90;
