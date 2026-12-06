@@ -227,3 +227,55 @@ describe("runWatchOnce with screening enabled", () => {
     expect(net.calls.map((c) => c.params.round_trip_days)).toEqual(["9", "10"]);
   });
 });
+
+describe("weekend pools under screening", () => {
+  beforeEach(() => { screening.enabled = true; });
+
+  // Dec 2026: Fridays fall on the 4th, 11th, 18th, 25th.
+  const weekendWatch = () => ({
+    id: "w-weekend",
+    name: "Weekend trip scan",
+    pool_type: "regular",
+    destinations: JSON.stringify([{ code: "LAS", nearby: true }, { code: "YYZ", nearby: false }]),
+    depart_start: "2026-12-01",
+    depart_end: "2026-12-31",
+    return_start: "2026-12-01",
+    return_end: "2026-12-31",
+    max_price_cad: 350,
+  });
+
+  it("screens a weekend pool with the calendar engine", async () => {
+    const id = insertWatch(db, weekendWatch());
+    const net = stubNetwork({ calendar: () => ({ prices: [] }) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.calls.map((c) => c.engine)).toEqual(["google_flights_calendar"]);
+    // Friday->Sunday is 2 days; the nearby Saturday variant is 1.
+    expect(["1", "2"]).toContain(net.calls[0].params.round_trip_days);
+  });
+
+  it("prices only date pairs the weekend pool actually wants", async () => {
+    // The calendar returns EVERY departure in December at a 2-day trip. Only
+    // the Fridays belong. A Tuesday priced cheaper than every Friday must not
+    // win -- if it does, the membership screen has leaked.
+    const id = insertWatch(db, weekendWatch());
+    const prices = [];
+    for (let day = 1; day <= 28; day++) {
+      const d = `2026-12-${String(day).padStart(2, "0")}`;
+      const back = new Date(Date.parse(d + "T00:00:00Z") + 2 * 86400000).toISOString().slice(0, 10);
+      const isFriday = new Date(d + "T00:00:00Z").getUTCDay() === 5;
+      prices.push({ outbound_date: d, return_date: back, price: isFriday ? 300 : 50, low_price: false });
+    }
+    const net = stubNetwork({ calendar: () => ({ prices }), flights: () => flightsResponse });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    const confirm = net.calls.find((c) => c.engine === "google_flights");
+    expect(confirm).toBeDefined();
+    const chosen = confirm!.params.outbound_date;
+    expect(new Date(chosen + "T00:00:00Z").getUTCDay()).toBe(5); // a Friday, not the cheap Tuesday
+  });
+});
