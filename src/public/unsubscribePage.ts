@@ -80,3 +80,16 @@ export function renderUnsubscribeDone(): string {
   <p class="fine">Sent in error? Reply to any previous Farewatch email and we'll set it back up.</p>`
   );
 }
+
+// A dead or already-used link. Deliberately says nothing about whether the
+// token nearly matched, and offers a route back rather than a dead end --
+// otherwise the recipient just emails Ryan, which is the thing the page
+// exists to avoid.
+export function renderUnsubscribeInvalid(): string {
+  return SHELL(
+    "Link not valid",
+    `<h1>This link isn't valid.</h1>
+  <p>It may already have been used, or the watch it belonged to is gone. Either way, that address is no longer being mailed about it.</p>
+  <p class="fine">Still getting emails? Reply to one and we'll stop them by hand.</p>`
+  );
+}
