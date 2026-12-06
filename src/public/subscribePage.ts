@@ -162,6 +162,11 @@ document.getElementById("f").addEventListener("submit", async (e) => {
         origin: code("from"), destinations: [code("to")],
         departStart: val("d1"), departEnd: val("d2"),
         returnStart, returnEnd,
+        // The length the person actually asked for. Without it the date
+        // windows admit every length between them, and a month-wide window
+        // costs 39 checks a sweep instead of 5.
+        tripLengthMin: Math.max(1, len - flex),
+        tripLengthMax: len + flex,
         maxPriceCad: Number(val("cap")),
       }),
     });

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { createTestEnv, type TestDb } from "./fakeD1";
 import {
   createRequest, pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep,
+  MAX_REQUEST_CALLS_PER_SWEEP,
 } from "../src/lib/requests";
 import { listAllWatches, setWatchActive } from "../src/lib/watches";
 import worker from "../src/index";
@@ -179,10 +180,13 @@ describe("requests queue over the admin API", () => {
 describe("creating a request over the admin API", () => {
   const ADMIN = "https://farewatch.ryanxu.dev";
   const auth = { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" };
+  // Carries a trip length, because without one a three-month window costs
+  // 100 checks a sweep and the ceiling refuses it -- which is the point.
   const body = (over: Record<string, unknown> = {}) => JSON.stringify({
     name: "Priya N.", email: "priya@example.com", origin: "YVR", destinations: ["YYZ"],
     departStart: "2027-04-01", departEnd: "2027-06-30",
-    returnStart: "2027-04-10", returnEnd: "2027-07-10", maxPriceCad: 900, ...over,
+    returnStart: "2027-04-10", returnEnd: "2027-07-10", maxPriceCad: 900,
+    tripLengthMin: 12, tripLengthMax: 16, ...over,
   });
 
   const post = (b: string) =>
@@ -223,5 +227,50 @@ describe("creating a request over the admin API", () => {
 
   it("rejects an empty destination list", async () => {
     expect((await post(body({ destinations: [] }))).status).toBe(400);
+  });
+});
+
+// Option 3's backstop, with option 1 doing the real work. Measured before
+// trip length existed: "Toronto in May, about a week" cost 39 calls/sweep --
+// nearly twice the whole daily budget -- because the date windows admit every
+// length from 1 to 39 days.
+describe("cost ceiling on a request", () => {
+  const ADMIN = "https://farewatch.ryanxu.dev";
+  const auth = { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" };
+  const mayAboutAWeek = (over: Record<string, unknown> = {}) => JSON.stringify({
+    name: "Priya N.", email: "priya@example.com", origin: "YVR", destinations: ["YYZ"],
+    departStart: "2027-05-01", departEnd: "2027-05-31",
+    returnStart: "2027-05-08", returnEnd: "2027-06-09", maxPriceCad: 900, ...over,
+  });
+  const post = (b: string) =>
+    worker.fetch(new Request(`${ADMIN}/api/requests`, { method: "POST", headers: auth, body: b }), env as never);
+
+  it("refuses an open-ended request that would cost more than the ceiling", async () => {
+    const res = await post(mayAboutAWeek());
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toMatch(/narrow/i);
+    expect(await pendingRequests(env)).toHaveLength(0);
+  });
+
+  // The same ask, with the trip length stated, is cheap enough to accept --
+  // which is the entire point of adding the constraint rather than just
+  // rejecting people.
+  it("accepts the same request once the trip length is stated", async () => {
+    const res = await post(mayAboutAWeek({ tripLengthMin: 5, tripLengthMax: 9 }));
+    expect(res.status).toBe(200);
+
+    const [queued] = await pendingRequests(env);
+    expect(queued.callsPerSweep).toBeLessThanOrEqual(MAX_REQUEST_CALLS_PER_SWEEP);
+    expect(queued.callsPerSweep).toBeLessThan(39);
+  });
+
+  it("carries the stated length through approval onto the watch", async () => {
+    await post(mayAboutAWeek({ tripLengthMin: 5, tripLengthMax: 9 }));
+    const [queued] = await pendingRequests(env);
+    await approveRequest(env, queued.id);
+
+    const row = db.sqlite.prepare("SELECT trip_length_min, trip_length_max FROM watches").get() as
+      { trip_length_min: number; trip_length_max: number };
+    expect(row).toEqual({ trip_length_min: 5, trip_length_max: 9 });
   });
 });

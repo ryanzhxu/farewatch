@@ -14,6 +14,9 @@ import { sweepCallCost } from "../jobs/calendarPlan";
  * explain later.
  */
 export interface RequestInput {
+  /** Nights. Narrows what the date windows would otherwise admit. */
+  tripLengthMin?: number | null;
+  tripLengthMax?: number | null;
   name: string;
   email: string;
   origin: string;
@@ -51,6 +54,8 @@ function asNormalized(r: RequestInput & { id: string }): NormalizedWatch {
     medianThresholdPct: null,
     poolType: null,
     reportEverySearch: false,
+    tripLengthMin: r.tripLengthMin ?? null,
+    tripLengthMax: r.tripLengthMax ?? null,
   };
 }
 
@@ -60,6 +65,19 @@ function asNormalized(r: RequestInput & { id: string }): NormalizedWatch {
 const poolSizeFor = (w: NormalizedWatch) =>
   w.poolType === null ? simplePoolSize(w) : buildWeekendPool(w, new Date()).length;
 
+/**
+ * The most a single request may cost per sweep.
+ *
+ * Calibrated to a watch already judged worth running: ruther_yyz costs 16 --
+ * one destination, an eight-day departure window, a nine-day return window.
+ * A lower ceiling would reject the shape of a watch already in production,
+ * which would be incoherent.
+ *
+ * With trip length stated this is a generous allowance: "about a week in May"
+ * costs about 5. It only bites on requests that are genuinely open-ended.
+ */
+export const MAX_REQUEST_CALLS_PER_SWEEP = 16;
+
 export const callsPerSweepFor = (w: NormalizedWatch): number =>
   sweepCallCost(w, CALENDAR_SCREENING_ENABLED, poolSizeFor);
 
@@ -67,8 +85,8 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
   const id = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO requests (id, name, email, origin, destinations, depart_start, depart_end,
-       return_start, return_end, max_price_cad, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+       return_start, return_end, max_price_cad, trip_length_min, trip_length_max, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
   )
     .bind(
       id,
@@ -81,6 +99,8 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
       input.returnStart,
       input.returnEnd,
       input.maxPriceCad,
+      input.tripLengthMin ?? null,
+      input.tripLengthMax ?? null,
       new Date().toISOString()
     )
     .run();
@@ -104,6 +124,8 @@ export async function pendingRequests(env: Env): Promise<PendingRequest[]> {
       returnStart: String(r.return_start),
       returnEnd: String(r.return_end),
       maxPriceCad: Number(r.max_price_cad),
+      tripLengthMin: r.trip_length_min === null || r.trip_length_min === undefined ? null : Number(r.trip_length_min),
+      tripLengthMax: r.trip_length_max === null || r.trip_length_max === undefined ? null : Number(r.trip_length_max),
     };
     return {
       ...input,
@@ -137,6 +159,8 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
     maxPriceCad: req.maxPriceCad,
     recipientEmail: req.email,
     priorityWeight: 1,
+    tripLengthMin: req.tripLengthMin ?? null,
+    tripLengthMax: req.tripLengthMax ?? null,
   };
   const watchId = await createWatch(env, input);
   // createWatch inserts active = 0. Approval is a terminal action in the

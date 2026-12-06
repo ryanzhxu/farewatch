@@ -25,7 +25,7 @@ const watch: NormalizedWatch = {
   requireSaturdayArrival: false,
   medianThresholdPct: null,
   poolType: null,
-  reportEverySearch: true,
+  reportEverySearch: true, tripLengthMin: null, tripLengthMax: null,
 };
 
 // Renders in the footer so the real link treatment is visible, but points at a

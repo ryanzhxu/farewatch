@@ -93,8 +93,15 @@ export function planCalendarSweep(watch: NormalizedWatch): CalendarPlan | null {
   // negative, and buildSimplePool prices those return-before-departure pairs
   // for real money; expressing the trip as a length instead makes them
   // unrepresentable rather than merely filtered.
-  const minLength = Math.max(1, daysBetween(watch.departEnd, watch.returnStart));
-  const maxLength = daysBetween(watch.departStart, watch.returnEnd);
+  const windowMin = Math.max(1, daysBetween(watch.departEnd, watch.returnStart));
+  const windowMax = daysBetween(watch.departStart, watch.returnEnd);
+
+  // A stated trip length NARROWS the window-derived range; it never widens
+  // it, because a length the windows cannot produce would buy a calendar call
+  // that can only come back empty. "About a week in May" costs 5 calls this
+  // way and 39 without, measured against the live planner.
+  const minLength = Math.max(windowMin, watch.tripLengthMin ?? windowMin);
+  const maxLength = Math.min(windowMax, watch.tripLengthMax ?? windowMax);
 
   const chunks = chunkDepartureWindow(watch.departStart, watch.departEnd);
 

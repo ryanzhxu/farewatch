@@ -6,7 +6,7 @@ import { sweepCallCost } from "../jobs/calendarPlan";
 import { CALENDAR_SCREENING_ENABLED } from "../config";
 import { listAllWatches, createWatch, updateWatch, setWatchActive, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
-import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest } from "../lib/requests";
+import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "../lib/requests";
 import { CALLS_PER_TICK } from "../config";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -126,6 +126,33 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     const input = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const problem = validateRequestInput(input);
     if (problem) return jsonResponse({ error: problem }, 400);
+
+    // Priced BEFORE it is queued. A request that cannot be afforded should be
+    // refused while the person is still looking at the form and can narrow
+    // their dates -- not discovered at approval time, when the reviewer has
+    // already decided to say yes.
+    const cost = callsPerSweepFor({
+      id: "quote",
+      origin: String(input!.origin).toUpperCase(),
+      cities: (input!.destinations as string[]).map((code) => ({ code: code.toUpperCase(), nearby: false })),
+      departStart: String(input!.departStart),
+      departEnd: String(input!.departEnd),
+      returnStart: String(input!.returnStart),
+      returnEnd: String(input!.returnEnd),
+      maxPriceCad: Number(input!.maxPriceCad),
+      requireSaturdayArrival: false,
+      medianThresholdPct: null,
+      poolType: null,
+      reportEverySearch: false,
+      tripLengthMin: input!.tripLengthMin === undefined || input!.tripLengthMin === null ? null : Number(input!.tripLengthMin),
+      tripLengthMax: input!.tripLengthMax === undefined || input!.tripLengthMax === null ? null : Number(input!.tripLengthMax),
+    });
+    if (cost > MAX_REQUEST_CALLS_PER_SWEEP) {
+      return jsonResponse({
+        error: `That search would cost ${cost} checks per sweep, and the limit is ${MAX_REQUEST_CALLS_PER_SWEEP}. Please narrow your dates or your trip length.`,
+      }, 400);
+    }
+
     const id = await createRequest(env, input as never);
     return jsonResponse({ id });
   }

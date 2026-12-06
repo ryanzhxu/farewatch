@@ -20,7 +20,7 @@ const ruther: NormalizedWatch = {
   requireSaturdayArrival: false,
   medianThresholdPct: null,
   poolType: null,
-  reportEverySearch: false,
+  reportEverySearch: false, tripLengthMin: null, tripLengthMax: null,
 };
 
 // Spends real SerpApi searches, so `npm test` skips it. Run it deliberately
