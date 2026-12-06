@@ -78,7 +78,7 @@ async function sendSearchReport(
   env: Env,
   watch: Watch,
   combo: WatchCombo,
-  result: { isDeal: false; note?: string; price?: number },
+  result: { isDeal: false; note?: string; price?: number; searchWindowTripDays?: number },
   screenedByCalendar = false
 ): Promise<void> {
   await deliverWatchEmail(env, watch, {
@@ -91,6 +91,7 @@ async function sendSearchReport(
     note: result.note,
     price: result.price,
     screenedByCalendar,
+    searchWindowTripDays: result.searchWindowTripDays,
   }, "owner");
 }
 
@@ -238,6 +239,10 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
         isDeal: false,
         price: cheapest,
         note: `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
+        // rangeStart/rangeEnd above are the window screened, NOT an itinerary:
+        // nothing cleared the cap, so no date pair was chosen. Saying so keeps
+        // the email from rendering a 180-day window as DEPART and RETURN.
+        searchWindowTripDays: query.tripLengthDays,
       }, true);
     }
     return;
