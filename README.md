@@ -16,7 +16,7 @@ Most of what this project watches is now a **`Watch`** — a D1 row, not hardcod
 created, edited, paused, and reprioritized through a password-gated admin page rather than by
 editing code and redeploying.
 
-- **Admin page**: `https://farewatcher.ryanxu.dev` (custom domain) or `<worker>.workers.dev/admin` —
+- **Admin page**: `https://farewatch.ryanxu.dev` (custom domain) or `<worker>.workers.dev/admin` —
   HTTP Basic Auth against the `ADMIN_PASSWORD` secret (username is ignored, any value works).
 - **Data model** (`src/lib/watches.ts`, `migrations/0005_watches.sql`): name, origin, a
   destination that's either a list of specific cities (each with its own "nearby" flag) or a
@@ -124,9 +124,9 @@ with the same keys and run `npm run dev`.
 Manual test triggers (replace `<token>` with whatever you set for `RUN_TOKEN`):
 
 ```
-https://cheap-flights-tracker.<your-account>.workers.dev/run/cx-watch?token=<token>
-https://cheap-flights-tracker.<your-account>.workers.dev/run/hkg-watch?token=<token>
-https://cheap-flights-tracker.<your-account>.workers.dev/run/test-email?token=<token>
+https://farewatch.<your-account>.workers.dev/run/cx-watch?token=<token>
+https://farewatch.<your-account>.workers.dev/run/hkg-watch?token=<token>
+https://farewatch.<your-account>.workers.dev/run/test-email?token=<token>
 ```
 
 `/run/test-email` sends a fabricated "deal found" sample to your own inbox only — no SerpApi

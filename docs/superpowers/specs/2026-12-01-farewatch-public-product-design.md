@@ -1,7 +1,34 @@
 # Farewatch — public product design
 
 **Date:** 2026-12-01
-**Status:** awaiting approval
+**Status:** designs approved 2026-12-04 — alert email, admin portal, public subscribe page and
+requests queue all signed off in the **Soft consumer** theme. Figma file:
+`RpyiobCi4v4RFxeP9CDeCm`.
+
+**Built and deployed since approval:** the alert email re-skinned to Soft consumer; the admin
+portal rebuilt as recipient-led compact cards with the airport type-ahead wired in; a working
+unsubscribe (migration 0007, GET-confirms/POST-acts, first public route); airport autocomplete on
+a bundled 4,134-row OurAirports dataset; calendar screening enabled in production with a
+provenance pill on the emails it produces; need-aware budget allocation; and the Worker/domain
+rename to `farewatch`.
+
+**Still outstanding:** the brand/logo page, the public subscribe page's launch (built but
+deliberately admin-gated until a privacy policy and deletion path exist), double opt-in,
+Turnstile, and weekend-pool calendar screening.
+
+**Approved design decisions, 2026-12-04:**
+
+- **Email** — the route leads as the headline, not `jobLabel`. Depart and Return stay on **one
+  line at every width**, including 390px mobile; they do not stack. "only" is bold in the footer
+  line ("emails **only** when a fare drops") because the promise is no-digest-no-newsletter. The
+  deal prose drops the price restatement — "Well below the usual ~$575 this route runs." — since
+  the figure already appears two lines above. The deal badge sits **beside** the price, not pinned
+  to the opposite edge.
+- **Admin** — Direction A (boarding-pass cards) wins over B and C. Cards are **compact**: route and
+  cap share the top line, so the cap gets no dedicated column. Four lines per card, nothing
+  decorative. This took the desktop frame from 793px to 435px for the same information.
+- **Public subscribe and requests queue** — approved as specified below, including the queue's
+  split interaction model (desktop table, mobile review stack).
 **Scope:** four design deliverables — public subscribe page, admin page redesign, pending-requests
 queue, and the Farewatch brand/logo. Delivered as a Figma draft file with desktop and mobile
 variants for every design, openable as a link.
@@ -120,13 +147,22 @@ in the queue, where that figure is the operator's primary number. Public request
 set `poolType`. The weekend-rotation machinery stays available to Ryan's own watches and is absent
 from the public form.
 
-**A stranger cannot type an IATA code.** The admin form's city rows are free-text three-letter
-inputs because the only user knew the codes. The public form needs a real searchable
-airport/city picker — "Vancouver" finding YVR. `AIRPORT_CITY_NAMES` (`src/lib/airports.ts`) holds
-roughly 35 airports, which is a labelling map for existing watches, not a worldwide dataset. This
-is flagged loudly because it is plausibly the **largest single engineering item in the whole
-project** and it is invisible in a mockup: the design shows a search field, the implementation needs
-a bundled airport dataset or an external API. Do not let the mockup's simplicity set the estimate.
+**A stranger cannot type an IATA code — airport autocomplete is required backend work.**
+Confirmed and accepted 2026-12-04. The admin form's city rows are free-text three-letter inputs
+because the only user knew the codes. The public form's "Flying from" / "Flying to" fields are
+designed as **searchable pickers** — typing "Vancouver" finds YVR — and the approved mockup shows
+them that way, so the commitment is made.
+
+`AIRPORT_CITY_NAMES` (`src/lib/airports.ts`) holds roughly 35 airports. It is a labelling map for
+existing watches, **not** a worldwide dataset, and cannot back this.
+
+This is flagged loudly because it is plausibly the **largest single engineering item in the whole
+project**, and it is invisible in a mockup: the design shows a text field with a magnifier, while
+the implementation needs a bundled worldwide airport dataset (name, city, country, IATA, aliases)
+or a third-party lookup API, plus a search endpoint, debounce, ranking, and a keyboard-accessible
+result list. It also needs to run inside a Cloudflare Worker, so a large bundled dataset competes
+with the Worker size limit and may belong in D1 or KV rather than in the bundle.
+**Do not let the mockup's simplicity set the estimate.**
 
 **The cap is destinations × trip-lengths. Dates are free.** Superseded 2026-12-03 by the calendar-
 engine spike below. The old formula `cities × departDays × returnDays` applied to a per-date-pair
@@ -346,8 +382,28 @@ footer treatment.
 codebase rename to match is already done. No domain purchase is needed; it lives at
 `farewatch.ryanxu.dev` on a domain he owns.
 
-**Inheritance, not invention.** `src/lib/email.ts` already establishes cream ground, a Georgia
-serif headline, and a dotted route line. The identity extends that; it does not replace it.
+**Superseded 2026-12-04: the brand does not inherit the current look.** This section originally
+said the identity should extend `src/lib/email.ts`'s cream ground and Georgia serif rather than
+replace it. Ryan asked explicitly for design approaches that do *not* reference the existing
+design, reviewed three, and chose **Soft consumer**:
+
+| | |
+|---|---|
+| Ground | `#EEF3F0` pale green, surfaces `#FFFFFF` |
+| Ink | `#10233F` deep navy, muted `#6B7C93` |
+| Accent | `#0FBF8F` mint, white on accent |
+| Type | DM Sans throughout — no serif anywhere |
+| Shape | 16–18px radii on cards, 999px pills on buttons and badges |
+
+The two rejected alternatives are kept in Figma for the record: **Departure board** (near-black,
+amber, IBM Plex Mono — split-flap airport feel) and **Swiss transit** (white, signal red, Archivo
+Black, zero radius). All three exist as **modes of one `Theme` variable collection**, so any frame
+can be re-themed from the Figma sidebar rather than rebuilt.
+
+This retires the "no webfont, system-safe serif" decision below: DM Sans is a webfont, which means
+the web surfaces now need a font-loading strategy, and **email cannot use it at all** — the alert
+template must fall back to a system sans stack and will not match the web pages exactly. That is an
+accepted consequence of choosing a web-first identity, not an oversight.
 
 **No webfont; system-safe serif only.** My call. Every surface today is a template literal in TS
 with an inline `<style>` and Arial/Georgia system stacks, and `wrangler.jsonc` has no assets
@@ -422,12 +478,27 @@ These were settled to keep the document buildable; each is reversible on his wor
   therefore two screens — "check your inbox" then "you're in the queue" — and the queue shows only
   confirmed requests. Unconfirmed requests need their own D1 state and never reach the operator.
 
-**Still open and blocking the Figma work:**
+**Implementation backlog created by the approved designs** (none of this is built):
 
-1. **Which capacity does the queue validate against** — today's free 750/month, or a paid plan?
-   At today's budget the honest answer is ~7 free subscribers, and the queue reads as full almost
-   immediately. This decides whether the tier table's "~weekly" cadence can appear at all, and what
-   number the budget meter counts down from.
+1. **Airport autocomplete** for "Flying from" / "Flying to" — see the constraint above. Largest
+   single item; needs a dataset decision (bundle vs D1/KV vs third-party API) before estimating.
+2. **Working unsubscribe** — a signed-token route, a state change in D1, a landing page, and a
+   footer link in every alert email. `renderAlertEmail` has none of this today, and the watch path
+   has no account system to hang it off.
+3. **Double opt-in** — a pending-unconfirmed state in D1, a confirmation email template, and the
+   two-screen flow the approved design shows.
+4. **Public route carved out of the auth gate** — `src/index.ts:37-50` currently normalises every
+   path on the custom domain under `/admin` behind basic auth; there is no unauthenticated surface.
+5. **Turnstile** on the public form — no design impact, but no rate limiting or captcha exists.
+6. **Cost-per-sweep computation** surfaced in the queue, derived as destinations × trip-lengths.
+7. **Theme application to real HTML/CSS** — DM Sans needs a font-loading strategy on the web, and
+   an email-safe fallback stack.
+
+**Settled 2026-12-03 — capacity.** The queue and budget meter count against **today's free setup**,
+not a paid plan: 21 searches/day, 3 accounts × 7. Both the admin budget line and the queue's
+capacity bar display that number, and the queue is designed to say plainly when approving the
+pending stack would exceed it. This is also why the calendar-screening work matters — it is what
+makes that 21/day stretch far enough for the free tier to be honest.
 
 Also open, but not blocking the design:
 
