@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const req = (path: string, method = "GET", host = "cheap-flights-tracker.rxlab.workers.dev") =>
+const req = (path: string, method = "GET", host = "farewatch.rxlab.workers.dev") =>
   new Request(`https://${host}${path}`, { method });
 
 const activeOf = (id: string) =>
@@ -235,7 +235,11 @@ describe("E2E · what is reachable without a password", () => {
     // It has to be: the recipient is not the owner and has no password. Links
     // already delivered point at the old hostname, so that one must work too.
     insertWatch(db, { id: "w-a", unsubscribe_token: TOKEN_A, ...fixedDates });
-    for (const host of ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev", "cheap-flights-tracker.rxlab.workers.dev"]) {
+    // farewatcher.ryanxu.dev is NOT a straggler from the rename: it is kept on
+    // purpose so the unsubscribe links already sitting in clients' inboxes keep
+    // resolving. The workers.dev host is the current one -- the old
+    // cheap-flights-tracker.rxlab.workers.dev now 404s.
+    for (const host of ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev", "farewatch.rxlab.workers.dev"]) {
       const res = await worker.fetch(req(`/u/${TOKEN_A}`, "GET", host), env as never);
       expect(res.status, `${host} should serve the unsubscribe page`).toBe(200);
     }

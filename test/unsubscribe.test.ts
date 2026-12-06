@@ -16,7 +16,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const req = (path: string, method = "GET") =>
-  new Request("https://cheap-flights-tracker.rxlab.workers.dev" + path, { method });
+  new Request("https://farewatch.rxlab.workers.dev" + path, { method });
 
 describe("unsubscribe token lookup", () => {
   it("finds the watch that owns a token", async () => {
