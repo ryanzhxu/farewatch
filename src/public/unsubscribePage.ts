@@ -61,23 +61,23 @@ export function renderUnsubscribeConfirm(
   const dest = watch.cities.length === 1 ? watch.cities[0].code : `${watch.cities.length} destinations`;
   return SHELL(
     "Unsubscribe",
-    `<h1>Stop watching this route?</h1>
-  <p>You'll get no further emails about it. Nothing else changes, and you can ask to be added again any time.</p>
+    `<h1>Delete everything and stop the emails?</h1>
+  <p>This removes <strong>every search Farewatch runs for you</strong> &mdash; not just this one &mdash; along with your email address and any requests you have sent. It cannot be undone.</p>
   <div class="route">${escapeHtml(watch.origin)} → ${escapeHtml(dest)}</div>
   <div class="meta">${escapeHtml(watch.name)}</div>
   <form method="POST" action="/u/${encodeURIComponent(token)}">
-    <button type="submit">Yes, unsubscribe me</button>
+    <button type="submit">Yes, delete everything</button>
   </form>
-  <p class="fine">Nothing has happened yet — this only takes effect when you press the button.</p>`
+  <p class="fine">Nothing has happened yet &mdash; opening this link changed nothing, and this only takes effect when you press the button.</p>`
   );
 }
 
 export function renderUnsubscribeDone(): string {
   return SHELL(
     "Unsubscribed",
-    `<h1>You're unsubscribed.</h1>
-  <p>Farewatch has stopped watching that route for you and removed your address from it. You won't hear from us about it again.</p>
-  <p class="fine">Sent in error? Reply to any previous Farewatch email and we'll set it back up.</p>`
+    `<h1>Deleted.</h1>
+  <p>Every search Farewatch was running for you has been removed, along with your email address and any requests you had sent. You won't hear from us again.</p>
+  <p class="fine">Changed your mind? Nothing is kept, so there is nothing to restore &mdash; but you are welcome to sign up again from scratch at any time.</p>`
   );
 }
 
@@ -89,7 +89,7 @@ export function renderUnsubscribeInvalid(): string {
   return SHELL(
     "Link not valid",
     `<h1>This link isn't valid.</h1>
-  <p>It may already have been used, or the watch it belonged to is gone. Either way, that address is no longer being mailed about it.</p>
+  <p>It may already have been used, or the searches it belonged to are already deleted. Either way, that address is no longer being mailed.</p>
   <p class="fine">Still getting emails? Reply to one and we'll stop them by hand.</p>`
   );
 }
