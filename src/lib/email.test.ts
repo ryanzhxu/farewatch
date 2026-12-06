@@ -2,6 +2,28 @@ import { describe, it, expect } from "vitest";
 import { renderAlertEmail } from "./email";
 
 describe("renderAlertEmail", () => {
+  // Removed 2026-12-06 at Ryan's instruction. It never reached a client --
+  // both active client watches have median_threshold_pct NULL, so dealPct was
+  // always undefined for them and the badge never rendered. It existed only
+  // in fabricated previews. This guard stops it reappearing.
+  it("never shows a percentage-off badge, on any shape", () => {
+    const shapes = [
+      { price: 299, isDeal: true, medianPrice: 482 },
+      { price: 299, isDeal: true },
+      { price: 612, isDeal: false },
+      { isDeal: false, note: "No flights found." },
+    ];
+    for (const extra of shapes) {
+      const { subject, html } = renderAlertEmail({
+        jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+        dateOut: "2026-12-21", dateIn: "2027-01-08", ...extra,
+      } as never);
+      expect(html).not.toContain("OFF USUAL");
+      expect(html).not.toMatch(/\d+% OFF/);
+      expect(subject).not.toContain("OFF");
+    }
+  });
+
   // The subject is the only part most people read: a phone list shows about
   // 35 characters. It carries the three things that decide whether the email
   // gets opened -- price, where to, and when -- and nothing else. City names
@@ -250,7 +272,7 @@ describe("renderAlertEmail", () => {
     };
 
     it("leads with the price and the destination city on a deal", () => {
-      const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: true, dealPct: 40, medianPrice: 820 });
+      const { subject } = renderAlertEmail({ ...base, price: 495, isDeal: true, medianPrice: 820 });
       expect(subject).toBe("$495 to Toronto \u00b7 26 Dec\u20135 Jan");
     });
 
@@ -317,15 +339,14 @@ describe("renderAlertEmail", () => {
     });
   });
 
-  it("renders a deal email with price, badge, and CTA", () => {
+  it("renders a deal email with price and CTA", () => {
     const { subject, html } = renderAlertEmail({
       jobLabel: "YVR to Hong Kong", origin: "YVR", destination: "HKG",
       dateOut: "2026-12-04", dateIn: "2026-12-18", price: 340,
-      isDeal: true, dealPct: 71, medianPrice: 1172,
+      isDeal: true, medianPrice: 1172,
     });
     expect(subject).toContain("340");
     expect(html).toContain("$340");
-    expect(html).toContain("71% OFF");
     expect(html).toContain("google.com/travel/flights");
   });
 
@@ -365,7 +386,7 @@ describe("renderAlertEmail", () => {
     const { subject, html } = renderAlertEmail({
       jobLabel: "YVR to Hong Kong", origin: "YVR", destination: "HKG",
       dateOut: "2026-12-04", dateIn: "2026-12-18", price: 340,
-      isDeal: true, dealPct: 71, medianPrice: 1172,
+      isDeal: true, medianPrice: 1172,
     });
     expect(html.toLowerCase()).not.toContain("serpapi");
     expect(subject.toLowerCase()).not.toContain("serpapi");
@@ -498,7 +519,7 @@ describe("calendar-screened provenance label", () => {
 describe("Soft consumer theme", () => {
   const base = {
     jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
-    dateOut: "2026-12-26", dateIn: "2027-01-11", price: 495, isDeal: true, dealPct: 18,
+    dateOut: "2026-12-26", dateIn: "2027-01-11", price: 495, isDeal: true,
   };
 
   it("uses the approved palette", () => {
