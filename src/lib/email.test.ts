@@ -7,6 +7,56 @@ describe("renderAlertEmail", () => {
   // gets opened -- price, where to, and when -- and nothing else. City names
   // rather than IATA codes, because the recipients are not aviation people
   // and "YYZ" means nothing to them.
+  // A calendar screen that finds nothing near the cap reports the WINDOW it
+  // searched -- up to 180 days -- not an itinerary, because there is no
+  // itinerary to report. Rendering those two dates as DEPART and RETURN told
+  // the client they were flying out on Boxing Day and back in June, directly
+  // above a note saying "for a 14-day trip". The email contradicted itself.
+  describe("a search window rather than a chosen trip", () => {
+    const windowed = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2026-12-26", dateIn: "2027-06-24",
+      isDeal: false as const, searchWindowTripDays: 14,
+      note: "Screened 180 date pair(s) for a 14-day trip. Nothing near the cap.",
+    };
+
+    it("does not claim a 180-day trip in the subject", () => {
+      const { subject } = renderAlertEmail({ ...windowed, price: 495 });
+      expect(subject).toBe("Checked: $495 to Toronto \u00b7 14-day trip");
+      expect(subject).not.toContain("Jun");
+    });
+
+    it("says the trip length even when nothing was found at all", () => {
+      const { subject } = renderAlertEmail(windowed);
+      expect(subject).toBe("No flights: Toronto \u00b7 14-day trip");
+    });
+
+    it("labels the window's bounds as earliest and latest, not depart and return", () => {
+      const { html } = renderAlertEmail({ ...windowed, price: 495 });
+      expect(html).toContain("EARLIEST");
+      expect(html).toContain("LATEST");
+      expect(html).not.toContain("DEPART");
+      expect(html).not.toContain(">RETURN<");
+    });
+
+    it("still shows the window's real bounds under those labels", () => {
+      const { html } = renderAlertEmail({ ...windowed, price: 495 });
+      expect(html).toContain("Sat, Dec 26");
+      expect(html).toContain("Thu, Jun 24");
+    });
+
+    it("leaves a normal round trip labelled depart and return", () => {
+      const { subject, html } = renderAlertEmail({
+        jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+        dateOut: "2026-12-26", dateIn: "2027-01-05", price: 495, isDeal: true,
+      });
+      expect(html).toContain("DEPART");
+      expect(html).toContain("RETURN");
+      expect(html).not.toContain("EARLIEST");
+      expect(subject).toBe("$495 to Toronto \u00b7 26 Dec\u20135 Jan");
+    });
+  });
+
   describe("subject", () => {
     const base = {
       origin: "YVR", destination: "YYZ", jobLabel: "YVR to YYZ",
