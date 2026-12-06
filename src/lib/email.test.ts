@@ -217,3 +217,34 @@ describe("Soft consumer theme", () => {
     expect(html).toContain("Helvetica, Arial, sans-serif");
   });
 });
+
+describe("W2 two-tone wordmark", () => {
+  const base = {
+    jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+    dateOut: "2026-12-26", dateIn: "2027-01-11", price: 495, isDeal: true,
+  };
+
+  it("renders the wordmark in two tones", () => {
+    const { html } = renderAlertEmail(base);
+    expect(html).toContain(">fare<");
+    expect(html).toContain(">watch<");
+  });
+
+  it("uses the accessible mint for the watch half, not the brand accent", () => {
+    // #0FBF8F as TEXT is 2.37:1 on white and 2.11:1 on the page ground --
+    // both fail WCAG AA, which needs 4.5. #097050 is 6.10:1 and 5.43:1.
+    // The bright accent stays correct for FILLS (buttons, pills); it is only
+    // wrong for small text.
+    const { html } = renderAlertEmail(base);
+    const mastheadEnd = html.indexOf("Flight Deal");
+    const masthead = html.slice(0, mastheadEnd);
+    expect(masthead).toContain("#097050");
+    expect(masthead).not.toContain("#0FBF8F");
+  });
+
+  it("drops the placeholder dot that stood in for a logo", () => {
+    const { html } = renderAlertEmail(base);
+    const masthead = html.slice(0, html.indexOf("Flight Deal"));
+    expect(masthead).not.toContain("border-radius:6px");
+  });
+});

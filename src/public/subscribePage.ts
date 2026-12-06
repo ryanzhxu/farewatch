@@ -19,14 +19,18 @@ export function renderSubscribePage(): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Watch a route · Farewatch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230FBF8F'/%3E%3Ctext x='32' y='43' font-family='DM Sans,Helvetica,Arial,sans-serif' font-size='30' font-weight='700' fill='white' text-anchor='middle'%3Efw%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #EEF3F0; --surface: #FFFFFF; --ink: #10233F; --muted: #6B7C93;
-    --rule: #DDE6E0; --accent: #0FBF8F; --accent-ink: #FFFFFF;
+    --rule: #DDE6E0; --accent: #0FBF8F;
+    /* Navy ON mint: white is 2.37:1 and fails AA, navy is 6.65:1. */
+    --accent-ink: #10233F;
     --tint: #DFF3EC; --tint-ink: #0A7D5C; --warn: #B4531F; --warn-bg: #FCEFE4;
+    --mint-ink: #097050;
   }
   * { box-sizing: border-box; }
   body {
@@ -37,7 +41,8 @@ export function renderSubscribePage(): string {
   .col { max-width: 560px; margin: 0 auto; }
   .mast { display: flex; align-items: center; gap: 8px; margin-bottom: 32px; }
   .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); }
-  .mast span { font-weight: 700; }
+  .mast span { font-weight: 700; letter-spacing: -.2px; }
+  .mast .w { color: var(--mint-ink); }
   h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 10px; }
   @media (max-width: 560px) { h1 { font-size: 28px; } body { padding-top: 28px; } }
   .lede { color: var(--muted); font-size: 15px; line-height: 1.5; margin: 0 0 26px; }
@@ -78,7 +83,7 @@ export function renderSubscribePage(): string {
 </head>
 <body>
 <div class="col">
-  <div class="mast"><div class="dot"></div><span>farewatch</span></div>
+  <div class="mast"><span>fare<span class="w">watch</span></span></div>
   <h1>Get told when your flight gets cheap.</h1>
   <p class="lede">We watch one route for you and email <strong>only</strong> when the fare drops. No digest, no newsletter.</p>
 
