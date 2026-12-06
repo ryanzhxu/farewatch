@@ -78,6 +78,29 @@ const SUBJECT_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+/**
+ * The trip's dates for a subject line: "26 Dec–5 Jan", or "14–28 Feb" when
+ * both legs fall in the same month.
+ *
+ * Collapsing the repeated month is not cosmetic. "14 Feb–28 Feb" is four
+ * characters longer than "14–28 Feb", and those four characters are the
+ * difference between a status subject fitting a phone's preview and being
+ * truncated mid-date -- which would hide the very thing this range is here
+ * to show.
+ *
+ * Falls back to the departure date alone when the return is the same day, so
+ * a degenerate trip length reads as one date rather than "14 Feb-14 Feb".
+ */
+function formatSubjectDates(dateOut: string, dateIn: string): string {
+  const out = SUBJECT_DATE_FORMAT.format(new Date(`${dateOut}T00:00:00Z`));
+  if (dateIn === dateOut) return out;
+
+  const back = SUBJECT_DATE_FORMAT.format(new Date(`${dateIn}T00:00:00Z`));
+  const sameMonth = dateOut.slice(0, 7) === dateIn.slice(0, 7);
+  // "26 Dec" -> "26"; en-GB short format is always "<day> <month>".
+  return sameMonth ? `${out.split(" ")[0]}–${back}` : `${out}–${back}`;
+}
+
 const WEEKDAY_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   month: "short",
@@ -137,15 +160,22 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // Price first, because the price is the only thing that decides whether the
   // email gets opened, and it must survive truncation. Then the destination
   // CITY -- the recipients are friends, not aviation people, and YYZ means
-  // nothing to them -- then the departure date. Origin is deliberately absent:
+  // nothing to them -- then both trip dates. Origin is deliberately absent:
   // it is constant for a given search and already the first thing in the body.
   // "CAD" is gone too; everything this app quotes is CAD, and the body says so.
-  const shortDate = SUBJECT_DATE_FORMAT.format(new Date(`${dateOut}T00:00:00Z`));
+  //
+  // The dates carry the return leg as well as the departure, because trip
+  // LENGTH is what distinguishes two watches on the same route -- a 10-day and
+  // a 17-day window over YVR-YYZ produced identical subjects without it.
+  const shortDates = formatSubjectDates(dateOut, dateIn);
   const where = cityForIata(destination);
   const subject =
     price !== undefined
-      ? `${isDeal ? "" : "Checked: "}$${price} to ${where} · ${shortDate}`
-      : `Checked: ${where} · no flights`;
+      ? `${isDeal ? "" : "Checked: "}$${price} to ${where} · ${shortDates}`
+      : // "No flights:" rather than "Checked: ... · no flights": it says the
+        // same thing in 14 fewer characters, which is what makes room for the
+        // dates here, and a reader can tell at a glance this is not a deal.
+        `No flights: ${where} · ${shortDates}`;
 
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
