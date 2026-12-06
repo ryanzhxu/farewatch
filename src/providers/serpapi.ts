@@ -52,6 +52,8 @@ export async function searchSerpApi(params: SearchParams, apiKey: string): Promi
       departureTime: legs[0]?.departure_airport?.time,
       arrivalTime: legs[legs.length - 1]?.arrival_airport?.time,
       stops: Math.max(0, legs.length - 1),
+      layovers: (group.layovers ?? []).map((l: any) => ({ code: l.id, minutes: l.duration })),
+      totalMinutes: group.total_duration,
       departureToken: group.departure_token,
       raw: group,
     };
@@ -121,6 +123,8 @@ export async function searchSerpApiReturnLeg(
       departureTime: legs[0]?.departure_airport?.time,
       arrivalTime: legs[legs.length - 1]?.arrival_airport?.time,
       stops: Math.max(0, legs.length - 1),
+      layovers: (group.layovers ?? []).map((l: any) => ({ code: l.id, minutes: l.duration })),
+      totalMinutes: group.total_duration,
       raw: group,
     };
   });

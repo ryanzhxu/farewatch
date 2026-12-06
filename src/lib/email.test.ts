@@ -115,6 +115,67 @@ describe("renderAlertEmail", () => {
     });
   });
 
+  // Option B: a line beneath each leg's times saying whether it is nonstop and,
+  // when it is not, where it connects. 80% of the fares we alert on are not
+  // direct, and the email gave no hint -- a real $475 "deal" was a 12h11m
+  // overnight connection presented as "well below anything this route runs".
+  describe("stops line", () => {
+    const base = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2026-12-21", dateIn: "2027-01-08", price: 412, isDeal: true as const,
+      departureTime: "2026-12-21 06:05", arrivalTime: "2026-12-21 14:20",
+    };
+
+    it("says Nonstop for a direct leg", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 0, outboundLayovers: [] });
+      expect(html).toContain("Nonstop");
+    });
+
+    it("names the connection airport on a one-stop leg", () => {
+      const { html } = renderAlertEmail({
+        ...base, outboundStops: 1, outboundLayovers: [{ code: "YXE", minutes: 415 }],
+      });
+      expect(html).toContain("1 stop &middot; YXE");
+      expect(html).not.toContain("Nonstop");
+    });
+
+    it("lists every connection in order on a multi-stop leg", () => {
+      const { html } = renderAlertEmail({
+        ...base, outboundStops: 2,
+        outboundLayovers: [{ code: "YYC", minutes: 40 }, { code: "YUL", minutes: 95 }],
+      });
+      expect(html).toContain("2 stops &middot; YYC, YUL");
+    });
+
+    it("describes each leg independently", () => {
+      const { html } = renderAlertEmail({
+        ...base,
+        returnDepartureTime: "2027-01-08 18:10", returnArrivalTime: "2027-01-08 21:45",
+        outboundStops: 0, outboundLayovers: [],
+        returnStops: 1, returnLayovers: [{ code: "YYC", minutes: 40 }],
+      });
+      expect(html).toContain("Nonstop");
+      expect(html).toContain("1 stop &middot; YYC");
+    });
+
+    // Screening reports and no-flight checks have no itinerary at all. A blank
+    // or "0 stops" there would be a claim we cannot support.
+    it("shows no stops line at all when the itinerary is unknown", () => {
+      const { html } = renderAlertEmail({
+        jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+        dateOut: "2026-12-21", dateIn: "2027-06-24", price: 900, isDeal: false,
+        searchWindowTripDays: 14, note: "Nothing near the cap.",
+      });
+      expect(html).not.toContain("Nonstop");
+      expect(html).not.toMatch(/\d+ stops?/);
+    });
+
+    it("still shows the stops line when a connection has no named airport", () => {
+      const { html } = renderAlertEmail({ ...base, outboundStops: 1, outboundLayovers: [] });
+      expect(html).toContain("1 stop");
+    });
+  });
+
   describe("subject", () => {
     const base = {
       origin: "YVR", destination: "YYZ", jobLabel: "YVR to YYZ",
