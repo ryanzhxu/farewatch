@@ -46,6 +46,8 @@ interface WatchRow {
   pool_type: string | null;
   report_every_search: number;
   unsubscribe_token: string | null;
+  public_ref: string | null;
+  client_ref: string | null;
 }
 
 export type Watch = NormalizedWatch & {
@@ -62,6 +64,10 @@ export type Watch = NormalizedWatch & {
   // Random per-watch token backing the unsubscribe link in alert emails.
   // Null only for rows written before migration 0007 and not yet backfilled.
   unsubscribeToken: string | null;
+  // Short, human-facing handles. Cosmetic only -- never used for lookup or
+  // authorisation, unlike unsubscribeToken, which is a credential.
+  searchRef: string | null;
+  clientRef: string | null;
 };
 
 function destinationsColumn(input: WatchInput): string {
@@ -98,30 +104,66 @@ function normalizeRow(row: WatchRow): Watch {
     poolType: row.pool_type === "priority" || row.pool_type === "regular" ? row.pool_type : null,
     reportEverySearch: row.report_every_search === 1,
     unsubscribeToken: row.unsubscribe_token,
+    searchRef: row.public_ref,
+    clientRef: row.client_ref,
   };
 }
 
 export async function listActiveWatches(env: Env): Promise<Watch[]> {
-  const { results } = await env.DB.prepare(`SELECT * FROM watches WHERE active = 1`).all<WatchRow>();
+  const { results } = await env.DB.prepare(`SELECT w.*, c.public_ref AS client_ref FROM watches w LEFT JOIN clients c ON c.id = w.client_id WHERE w.active = 1`).all<WatchRow>();
   return results.map(normalizeRow);
 }
 
 export async function listAllWatches(env: Env): Promise<Watch[]> {
-  const { results } = await env.DB.prepare(`SELECT * FROM watches ORDER BY created_at`).all<WatchRow>();
+  const { results } = await env.DB.prepare(`SELECT w.*, c.public_ref AS client_ref FROM watches w LEFT JOIN clients c ON c.id = w.client_id ORDER BY w.created_at`).all<WatchRow>();
   return results.map(normalizeRow);
 }
 
 export async function getWatch(env: Env, id: string): Promise<Watch | null> {
-  const row = await env.DB.prepare(`SELECT * FROM watches WHERE id = ?`).bind(id).first<WatchRow>();
+  const row = await env.DB.prepare(`SELECT w.*, c.public_ref AS client_ref FROM watches w LEFT JOIN clients c ON c.id = w.client_id WHERE w.id = ?`).bind(id).first<WatchRow>();
   return row ? normalizeRow(row) : null;
+}
+
+// Four uppercase hex characters. Short enough to read aloud; collisions are
+// cosmetic because nothing resolves a ref, but the unique indexes make them
+// impossible anyway, so the caller retries.
+function randomRef(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(2)))
+    .map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+// A client is a person, not a row: two searches from the same address share
+// one. Matching is on a normalised address because case and padding would
+// otherwise split one human into several.
+async function findOrCreateClient(env: Env, email: string | null): Promise<number | null> {
+  const normalised = (email ?? "").trim().toLowerCase() || "(owner)";
+  const found = await env.DB.prepare(`SELECT id FROM clients WHERE email_normalised = ?`)
+    .bind(normalised).first<{ id: number }>();
+  if (found) return found.id;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await env.DB.prepare(
+        `INSERT INTO clients (public_ref, email, email_normalised, created_at) VALUES (?, ?, ?, ?)`
+      ).bind(randomRef(), email, normalised, new Date().toISOString()).run();
+      break;
+    } catch {
+      // Either the ref collided (retry with a new one) or another write won
+      // the race on email_normalised, in which case the SELECT below finds it.
+    }
+  }
+  const row = await env.DB.prepare(`SELECT id FROM clients WHERE email_normalised = ?`)
+    .bind(normalised).first<{ id: number }>();
+  return row?.id ?? null;
 }
 
 export async function createWatch(env: Env, input: WatchInput): Promise<string> {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, report_every_search, unsubscribe_token, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, report_every_search, unsubscribe_token, client_id, public_ref, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -142,6 +184,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       input.poolType ?? null,
       input.reportEverySearch ? 1 : 0,
       crypto.randomUUID().replace(/-/g, ""),
+      clientId,
+      randomRef(),
       now,
       now
     )
@@ -150,8 +194,9 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
 }
 
 export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
+  const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, report_every_search = ?, updated_at = ?
+    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, report_every_search = ?, client_id = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -171,6 +216,7 @@ export async function updateWatch(env: Env, id: string, input: WatchInput): Prom
       input.medianThresholdPct ?? null,
       input.poolType ?? null,
       input.reportEverySearch ? 1 : 0,
+      clientId,
       new Date().toISOString(),
       id
     )
@@ -210,7 +256,7 @@ export async function incrementWatchPriorityProgressToday(env: Env, watchId: str
 // a row owns it or the link is not ours.
 export async function findWatchByUnsubscribeToken(env: Env, token: string): Promise<Watch | null> {
   if (!token) return null;
-  const row = await env.DB.prepare(`SELECT * FROM watches WHERE unsubscribe_token = ?`).bind(token).first<WatchRow>();
+  const row = await env.DB.prepare(`SELECT w.*, c.public_ref AS client_ref FROM watches w LEFT JOIN clients c ON c.id = w.client_id WHERE w.unsubscribe_token = ?`).bind(token).first<WatchRow>();
   return row ? normalizeRow(row) : null;
 }
 
