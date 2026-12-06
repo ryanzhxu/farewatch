@@ -49,13 +49,17 @@ export const PREVIEW_EMAILS: PreviewEmail[] = [
   {
     // watchRunner.ts deal alert, median !== null -- badge and CTA.
     label: "deal, median known",
-    fields: { ...route, ...footer, ...legTimes, price: 299, isDeal: true, dealPct: 38, medianPrice: 482 },
+    fields: { ...route, ...footer, ...legTimes, price: 412, isDeal: true, dealPct: 40, medianPrice: 689 },
   },
   {
     // Same alert for a watch with no medianThresholdPct: capped on price
-    // alone, so there is no percentage to show and no badge.
+    // alone, so there is no percentage to show and no badge. A DIFFERENT
+    // price from the shape above on purpose -- Gmail threads by subject, so
+    // two previews sharing one would collapse into a single inbox entry and
+    // the badge/no-badge comparison, the reason both are sent, would be
+    // invisible.
     label: "deal, no median configured",
-    fields: { ...route, ...footer, ...legTimes, price: 299, isDeal: true },
+    fields: { ...route, ...footer, ...legTimes, price: 358, isDeal: true },
   },
   {
     // reportEverySearch, a price was found but it is not a deal.
