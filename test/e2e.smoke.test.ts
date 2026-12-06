@@ -117,6 +117,19 @@ describe("E2E · unsubscribing actually stops the mail", () => {
     }
     expect(activeOf("w-a").active).toBe(1);
   });
+
+  it("serves a real page on a dead link, not bare error text", async () => {
+    // The recipient is a friend, not an operator. "not found" in Times New
+    // Roman reads as a broken product.
+    const res = await worker.fetch(req(`/u/${"f".repeat(32)}`), env as never);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    const body = await res.text();
+    expect(body).toContain("This link isn't valid");
+    // The W2 wordmark splits the name across two spans, so assert that rather
+    // than the contiguous string -- it also proves the page is branded.
+    expect(body).toContain('fare<span class="w">watch</span>');
+  });
 });
 
 describe("E2E · what is reachable without a password", () => {
