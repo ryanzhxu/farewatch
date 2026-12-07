@@ -8,6 +8,7 @@ import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, eraseByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
+import { renderPrivacyPage } from "./public/privacyPage";
 import { searchAirports } from "./lib/airportSearch";
 
 // The admin surface lives on its own hostname; farewatch.ryanxu.dev is the
@@ -153,6 +154,11 @@ export default {
     if (PUBLIC_HOSTS.includes(url.hostname)) {
       if (url.pathname === "/" || url.pathname === "/subscribe") {
         return html(renderSubscribePage());
+      }
+      // Linked from the form and from the footer of every alert, so it has to
+      // live on the host those links point at and ask for nothing.
+      if (url.pathname === "/privacy") {
+        return html(renderPrivacyPage());
       }
       // Where the form posts. Public by necessity -- the people filling it in
       // have no password -- so it carries its own abuse limit.

@@ -1,12 +1,11 @@
 /**
  * Public subscribe page, Soft consumer theme (approved 2026-12-05).
  *
- * NOT routed publicly. It is served admin-gated at /admin/preview/subscribe so
- * the design can be reviewed in a browser, because Ryan's own decision on
- * 2026-12-04 was that this page stays unlaunched until a privacy policy and a
- * deletion path exist -- it collects a stranger's name, email and travel
- * dates. The form has no action for the same reason: there is no submission
- * endpoint, no double opt-in flow and no Turnstile yet.
+ * Live at the root of farewatch.ryanxu.dev. The two conditions Ryan set on
+ * 2026-12-04 for launching it -- a deletion path and a privacy policy -- are
+ * both met: /u/<token> erases on one press, and /privacy says what is kept.
+ * There is still no double opt-in and no Turnstile; the submission endpoint
+ * carries its own per-address limit instead.
  *
  * The scope meter is live and client-side only. It meters destinations and
  * trip lengths, NOT dates: with calendar screening a departure window costs
@@ -46,6 +45,11 @@ export function renderSubscribePage(): string {
   h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 22px; }
   @media (max-width: 560px) { h1 { font-size: 28px; } body { padding-top: 28px; } }
   .lede { color: var(--muted); font-size: 15px; line-height: 1.5; margin: 0 0 26px; }
+  /* Under the button, not above it: the promise is worth making at the moment
+     the address is handed over, and worth nothing as a wall of text first. */
+  .fineprint { color: var(--muted); font-size: 12px; line-height: 1.5;
+               margin: 14px 2px 0; text-align: center; }
+  .fineprint a { color: var(--mint-ink); }
 
   /* One spacing rule, applied by the container. The previous version mixed
      margin-top on labels with gap on rows, so a field inside a two-column row
@@ -153,6 +157,8 @@ export function renderSubscribePage(): string {
     <p id="formMsg" style="display:none; margin:0 0 10px; padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.5;"></p>
     <button class="cta" id="cta" type="submit">Request this watch</button>
   </form>
+  <p class="fineprint">Your email is used to send you fares and nothing else.
+    <a href="/privacy">What we keep</a>.</p>
 </div>
 
 <script>

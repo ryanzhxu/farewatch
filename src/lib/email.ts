@@ -373,7 +373,9 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
               <td style="font-family:${FONT}; font-size:12px; width:100%;">${
                 unsubscribeUrl
-                  ? `<a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>`
+                  ? `<a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>` +
+                    `<span style="color:#C3CDD8;"> &middot; </span>` +
+                    `<a href="${ALERTS.publicBaseUrl}/privacy" style="color:${C.muted}; text-decoration:underline;">Privacy</a>`
                   : "&nbsp;"
               }</td>
               ${refCell}
