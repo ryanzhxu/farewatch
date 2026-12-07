@@ -12,6 +12,23 @@ import { callerIp, recordAttempt, attemptsExceeded, retryAfterSeconds } from "..
  */
 const MAX_SUBMISSIONS_PER_IP = 5;
 
+/**
+ * The widest departure window a public visitor may ask for.
+ *
+ * NOT a budget limit -- 90 days is still a single calendar chunk, so the
+ * worst case costs the same as 180 did. It is a scope decision: the owner
+ * keeps the longer reach through the admin surface, where there is no such
+ * cap, because an owner choosing to spend their own quota is a different
+ * thing from a stranger doing it.
+ */
+const MAX_PUBLIC_WINDOW_DAYS = 90;
+
+function windowTooWide(departStart: string, departEnd: string): boolean {
+  const days =
+    Math.floor((Date.parse(`${departEnd}T00:00:00Z`) - Date.parse(`${departStart}T00:00:00Z`)) / 86_400_000) + 1;
+  return Number.isFinite(days) && days > MAX_PUBLIC_WINDOW_DAYS;
+}
+
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
@@ -38,6 +55,11 @@ export async function handlePublicRequestSubmission(request: Request, env: Env):
   const input = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const problem = validateRequestInput(input);
   if (problem) return json({ error: problem }, 400);
+
+  // Said in days, which is what the visitor chose. Never in checks or sweeps.
+  if (windowTooWide(String(input!.departStart), String(input!.departEnd))) {
+    return json({ error: `Please pick a departure window of up to ${MAX_PUBLIC_WINDOW_DAYS} days.` }, 400);
+  }
 
   const cost = callsPerSweepFor({
     id: "quote",
