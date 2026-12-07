@@ -18,12 +18,11 @@
   "triggers": {
     "crons": ["0 0,3,7,10,14,17,21 * * *"]
   },
-  // farewatcher.ryanxu.dev is kept alongside the new name on purpose: every
-  // alert already delivered carries an unsubscribe link pointing at it, and
-  // those must keep resolving. src/index.ts treats both as the admin surface.
+  // One name only. The pre-rename hostname was dropped on 2026-12-07; any
+  // unsubscribe link still carrying it stops resolving, which was accepted
+  // after checking that the affected window was days and possibly empty.
   "routes": [
     { "pattern": "farewatch.ryanxu.dev", "custom_domain": true },
-    { "pattern": "farewatcher.ryanxu.dev", "custom_domain": true },
     { "pattern": "admin.farewatch.ryanxu.dev", "custom_domain": true }
   ],
   "workers_dev": true
