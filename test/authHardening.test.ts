@@ -91,7 +91,9 @@ describe("admin surface under repeated wrong passwords", () => {
   it("answers 429 instead of 401 once the limit is hit", async () => {
     for (let i = 0; i < MAX_FAILURES; i++) {
       const r = await worker.fetch(req("wrong"), env as never);
-      expect(r.status).toBe(401);
+      // A browser request to an admin page now redirects to the login page
+      // rather than 401-ing with a dialog; either counts as refused.
+      expect([302, 401]).toContain(r.status);
     }
     const blocked = await worker.fetch(req("wrong"), env as never);
 

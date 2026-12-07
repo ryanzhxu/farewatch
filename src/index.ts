@@ -13,10 +13,17 @@ import { renderSubscribePage } from "./public/subscribePage";
 // and bookmarks created before the rename keep resolving.
 const ADMIN_HOSTS = ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev"];
 import { checkBasicAuth, secretsMatch } from "./admin/auth";
+import { renderLoginPage } from "./admin/loginPage";
+import {
+  issueSession, verifySession, sessionCookie, clearedSessionCookie, readSessionCookie,
+} from "./admin/session";
 import { recordAuthFailure, isLockedOut, clearAuthFailures, callerIp, retryAfterSeconds } from "./lib/authThrottle";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
 import { pruneOldData } from "./jobs/pruneOldData";
+
+const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
+  new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", ...extra } });
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
@@ -137,6 +144,40 @@ export default {
 
     if (isAdminHost || adminPath.startsWith("/admin")) {
       const ip = callerIp(request);
+
+      // The login page itself must be reachable without a session, or there
+      // is no way to get one.
+      if (adminPath === "/admin/login" && request.method === "GET") {
+        return html(renderLoginPage());
+      }
+
+      if (adminPath === "/admin/login" && request.method === "POST") {
+        if (await isLockedOut(env, ip)) {
+          return html(
+            renderLoginPage("Too many attempts. Try again in about 15 minutes.", true),
+            429,
+            { "Retry-After": String(retryAfterSeconds) }
+          );
+        }
+        const form = await request.formData().catch(() => null);
+        const given = String(form?.get("password") ?? "");
+        if (!(await secretsMatch(given, env.ADMIN_PASSWORD))) {
+          await recordAuthFailure(env, ip);
+          return html(renderLoginPage("That password is not right."), 401);
+        }
+        await clearAuthFailures(env, ip);
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/", "Set-Cookie": sessionCookie(await issueSession(env.ADMIN_PASSWORD)) },
+        });
+      }
+
+      if (adminPath === "/admin/logout") {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/admin/login", "Set-Cookie": clearedSessionCookie() },
+        });
+      }
       // Checked BEFORE the password, and it applies even to a correct one.
       // Otherwise an attacker who guesses right on attempt 500 simply walks
       // in, and the limit protects nothing.
@@ -146,9 +187,24 @@ export default {
           headers: { "Retry-After": String(retryAfterSeconds) },
         });
       }
-      if (!(await checkBasicAuth(request.headers.get("Authorization"), env.ADMIN_PASSWORD))) {
+      // A session cookie OR Basic auth. Basic is still accepted so scripts
+      // and curl keep working, but WWW-Authenticate is never sent: that
+      // header is what makes a browser show its own dialog, which is the
+      // thing the login page replaces and which can never display a lockout.
+      const authed =
+        (await verifySession(readSessionCookie(request), env.ADMIN_PASSWORD)) ||
+        (await checkBasicAuth(request.headers.get("Authorization"), env.ADMIN_PASSWORD));
+
+      if (!authed) {
         await recordAuthFailure(env, ip);
-        return new Response("unauthorized", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="admin"' } });
+        // An API caller wants a status code; a person wants the login page.
+        if (adminPath.startsWith("/admin/api/")) {
+          return new Response(JSON.stringify({ error: "unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(null, { status: 302, headers: { Location: "/admin/login" } });
       }
       await clearAuthFailures(env, ip);
       // Admin-gated preview of the public subscribe page. Deliberately NOT a
