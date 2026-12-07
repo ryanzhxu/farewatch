@@ -358,13 +358,13 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // The reference sits on the same line as the unsubscribe link, pushed to
   // the far right: findable when someone needs to quote it, never read first.
   const refCell = ref
-    ? `<td align="right" style="font-family:${FONT}; font-size:10px; color:#9AA8B8; letter-spacing:0.4px;">${escapeHtml(ref)}</td>`
+    ? `<td align="right" style="font-family:${FONT}; font-size:10px; color:#9AA8B8; letter-spacing:0.4px; white-space:nowrap; padding-left:12px;">${escapeHtml(ref)}</td>`
     : "";
   const unsubscribeRow = unsubscribeUrl || ref
     ? `<tr>
           <td style="padding:12px 8px 0 8px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-              <td style="font-family:${FONT}; font-size:12px;">${
+              <td style="font-family:${FONT}; font-size:12px; width:100%;">${
                 unsubscribeUrl
                   ? `<a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>`
                   : "&nbsp;"
@@ -418,7 +418,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${C.bg};">
   <tr>
     <td align="center" style="padding:36px 16px;">
-      <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:580px; max-width:580px;">
+      <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:580px;">
         <tr>
           <td style="padding:0 8px 26px 8px; font-family:${FONT}; font-size:14px; font-weight:bold; letter-spacing:-0.2px;">
             <span style="color:${C.ink};">fare</span><span style="color:${C.mintInk};">watch</span>
@@ -479,7 +479,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         ${rawBlock}
         <tr>
           <td style="padding:30px 8px 0 8px; font-family:${FONT}; color:${C.muted}; font-size:12px; line-height:1.6;">
-            Farewatch watches this route and emails <strong>only</strong> when a fare drops. Fares and availability change quickly.
+            Farewatch watches this route and emails <strong>only</strong> when a fare drops.
           </td>
         </tr>
         ${screenedRow}
