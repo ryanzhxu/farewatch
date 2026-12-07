@@ -364,6 +364,44 @@ describe("one-way submissions", () => {
       method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: b,
     }), env as never);
 
+  // The highlight used to be painted on whichever button was active, so it
+  // vanished from one and reappeared on the other with nothing in between.
+  describe("the trip-type control", () => {
+    const styles = async () => {
+      const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+      // Comments stripped: the prose explaining a rule matches the rule.
+      return html.slice(html.indexOf("<style>"), html.indexOf("</style>"))
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+    };
+
+    it("slides a thumb between the two options", async () => {
+      const css = await styles();
+      expect(css).toMatch(/\.thumb[^{]*\{[^}]*transition:[^}]*transform/);
+      expect(css).toMatch(/\.thumb[^{]*\{[^}]*position:\s*absolute/);
+    });
+
+    it("no longer repaints the button itself", async () => {
+      const css = await styles();
+      expect(css).not.toMatch(/\.seg\.on\s*\{[^}]*background:\s*var\(--ink\)/);
+    });
+
+    it("eases the trip-length row away instead of cutting it", async () => {
+      const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+      const js = html.slice(html.indexOf("<script>"), html.lastIndexOf("</script>"))
+        .replace(/\/\/[^\n]*/g, "");
+      expect(js).not.toMatch(/lengthRow[^\n]*style\.display/);
+
+      const css = await styles();
+      expect(css).toMatch(/transition:[^}]*max-height/);
+    });
+
+    it("holds still for anyone who asked for less motion", async () => {
+      const css = await styles();
+      const block = css.slice(css.indexOf("prefers-reduced-motion"));
+      expect(block).toMatch(/transition:\s*none/);
+    });
+  });
+
   it("offers the choice on the form", async () => {
     const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
     expect(html).toContain('id="segOneWay"');
