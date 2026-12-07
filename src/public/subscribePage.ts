@@ -104,7 +104,7 @@ export function renderSubscribePage(): string {
 
     <div class="row">
       <div><label>Trip length<input type="number" id="len" value="14" min="1"></label></div>
-      <div><label>Give or take<input type="number" id="flex" value="3" min="0"></label></div>
+      <div><label>Give or take<select id="flex"><option value="0">0 nights</option><option value="1">1 night</option><option value="2">2 nights</option><option value="3" selected>3 nights</option><option value="4">4 nights</option><option value="5">5 nights</option><option value="6">6 nights</option><option value="7">7 nights</option></select></label></div>
     </div>
 
     <label>Tell me under (CAD)<input type="number" id="cap" value="900"></label>
@@ -183,6 +183,11 @@ document.getElementById("f").addEventListener("submit", async (e) => {
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const MAX_WINDOW_DAYS = 180;   // measured against the live engine 2026-12-03
+// The only real multiplier on cost: a sweep costs roughly
+// (2 x give-or-take + 1) calls. Seven keeps the worst case at 15, inside the
+// server's ceiling of 16, so no selection here can produce a request the
+// server then refuses.
+const MAX_GIVE_OR_TAKE = 7;
 
 function attachPicker(input) {
   const box = input.closest(".ac");
@@ -258,7 +263,10 @@ function update() {
 
   const lengths = flex * 2 + 1;
   const meter = document.getElementById("meter");
-  const over = tooWide || badOrder || lengths > 5;
+  // The picker cannot exceed MAX_GIVE_OR_TAKE, so this can only trip on a
+  // date problem now. Kept because an end date before the start is still
+  // selectable and is a genuine mistake.
+  const over = tooWide || badOrder;
   meter.className = "meter" + (over ? " over" : "");
 
   const a = from.dataset.city || "your origin";
@@ -268,13 +276,38 @@ function update() {
     (d1 && d2 && !badOrder ? ", any departure between " + nice(d1) + " and " + nice(d2) : "") +
     ", for a " + (len || "—") + "-day trip" + (flex ? " ±" + flex : "") + ".";
 
+  // Plain language, never units of our budget: "39 checks per sweep" means
+  // nothing to a traveller.
+  const low = Math.max(1, len - flex);
+  const high = len + flex;
   document.getElementById("meterSub").textContent =
-    lengths > 5
-      ? "That's " + lengths + " trip lengths. The free plan covers up to 5 — trim 'give or take' to " + 2 + " or less."
-      : "We'll check the whole window about once a week — free.";
+    badOrder ? "Check the dates — the second one comes first."
+    : tooWide ? "Pick a window of up to " + MAX_WINDOW_DAYS + " days."
+    : "We'll watch " + low + " to " + high + " night trips and check a few times a day. You'll hear only if it drops under your price.";
 
   document.getElementById("cta").disabled = over || !from.dataset.code || !to.dataset.code;
 }
+
+// Clamping beats explaining: with the second picker bounded to six months
+// after the first, an over-long window is not selectable, so there is no
+// error to word. The one case clamping cannot prevent -- an end date before
+// the start -- still gets a message, because that is a real mistake.
+function clampWindow() {
+  const d1 = document.getElementById("d1");
+  const d2 = document.getElementById("d2");
+  if (!d1.value) return;
+  const start = new Date(d1.value + "T00:00:00Z");
+  // MAX_WINDOW_DAYS is the INCLUSIVE span, so the last selectable day is
+  // start + (span - 1). Adding the full span makes the window 181 days, which
+  // splits into two calendar chunks and silently doubles the cost -- the
+  // worst-case test caught exactly that.
+  const latest = new Date(start.getTime() + (MAX_WINDOW_DAYS - 1) * 86400000);
+  d2.min = d1.value;
+  d2.max = latest.toISOString().slice(0, 10);
+  if (d2.value && d2.value > d2.max) d2.value = d2.max;
+}
+document.getElementById("d1").addEventListener("change", () => { clampWindow(); update(); });
+clampWindow();
 
 attachPicker(document.getElementById("from"));
 attachPicker(document.getElementById("to"));
