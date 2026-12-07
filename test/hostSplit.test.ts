@@ -315,6 +315,49 @@ describe("landing motion", () => {
   });
 });
 
+// The page someone reads before deciding whether to hand over an address, and
+// the only page a subscriber can still find months later.
+describe("the privacy page", () => {
+  it("is served on the public host", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/privacy`), env as never);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    expect(await res.text()).toMatch(/What we keep/i);
+  });
+
+  it("says the four things it exists to say", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/privacy`), env as never)).text();
+
+    expect(html).toContain("Your email address");
+    expect(html).toMatch(/until you unsubscribe/i);
+    expect(html).toMatch(/one year/i);
+    expect(html).toMatch(/no way to undo/i);
+  });
+
+  // Chosen 2026-12-07: providers are described by role, never by name. A test
+  // because the names are the kind of detail that gets helpfully added back.
+  it("never names a vendor", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/privacy`), env as never)).text();
+    expect(html).not.toMatch(/SerpApi|Resend|Cloudflare/i);
+  });
+
+  it("is linked from the form, where the address is actually given up", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toContain('href="/privacy"');
+  });
+
+  // The type-ahead taught this once already: a public page behind the admin
+  // gate looks fine in a test that only reads the body.
+  it("demands no password and redirects nowhere", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/privacy`), env as never);
+
+    expect(res.status).not.toBe(302);
+    expect(res.status).not.toBe(401);
+    expect(res.headers.get("Location")).toBeNull();
+  });
+});
+
 describe("one-way submissions", () => {
   const post = (b: string, ip = "198.51.100.70") =>
     worker.fetch(new Request(`${PUBLIC}/api/requests`, {
