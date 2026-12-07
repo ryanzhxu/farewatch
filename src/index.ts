@@ -8,6 +8,7 @@ import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, eraseByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
+import { searchAirports } from "./lib/airportSearch";
 
 // Hostnames that ARE the admin surface. The old name stays listed so links
 // and bookmarks created before the rename keep resolving.
@@ -159,6 +160,15 @@ export default {
       }
       // Where the form posts. Public by necessity -- the people filling it in
       // have no password -- so it carries its own abuse limit.
+      // The type-ahead. Reads a bundled dataset, touches neither D1 nor
+      // SerpApi, so it costs nothing and needs no gate.
+      if (url.pathname === "/api/airports" && request.method === "GET") {
+        const q = url.searchParams.get("q") ?? "";
+        return new Response(JSON.stringify({ airports: searchAirports(q, 8) }), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
       if (url.pathname === "/api/requests" && request.method === "POST") {
         return handlePublicRequestSubmission(request, env);
       }
