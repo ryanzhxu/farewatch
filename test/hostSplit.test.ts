@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createTestEnv, insertWatch, stubNetwork, type TestDb } from "./fakeD1";
 import worker from "../src/index";
+import { pendingRequests, approveRequest } from "../src/lib/requests";
 
 const PUBLIC = "https://farewatch.ryanxu.dev";
 const ADMIN = "https://admin.farewatch.ryanxu.dev";
@@ -311,5 +312,66 @@ describe("landing motion", () => {
     expect(css).not.toMatch(/form\s*>?\s*[^{]*\{[^}]*opacity:\s*0/);
     // The hidden state must come from the keyframe instead.
     expect(css).toMatch(/@keyframes rise\s*\{\s*from\s*\{[^}]*opacity:\s*0/);
+  });
+});
+
+describe("one-way submissions", () => {
+  const post = (b: string, ip = "198.51.100.70") =>
+    worker.fetch(new Request(`${PUBLIC}/api/requests`, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: b,
+    }), env as never);
+
+  it("offers the choice on the form", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toContain('id="segOneWay"');
+    expect(html).toContain('id="segReturn"');
+  });
+
+  it("accepts a one-way with no trip length", async () => {
+    const res = await post(JSON.stringify({
+      email: "ow@example.com", origin: "YVR", destinations: ["YYZ"],
+      departStart: "2027-05-01", departEnd: "2027-07-29",
+      returnStart: "2027-05-01", returnEnd: "2027-07-29",
+      maxPriceCad: 900, tripType: "one_way", tripLengthMin: null, tripLengthMax: null,
+    }));
+    expect(res.status).toBe(200);
+  });
+
+  // The headline finding: a whole 90-day one-way window is ONE call, where
+  // the same window as a return costs one per trip length.
+  it("quotes a one-way as cheaper than the same window as a return", async () => {
+    await post(JSON.stringify({
+      email: "ow@example.com", origin: "YVR", destinations: ["YYZ"],
+      departStart: "2027-05-01", departEnd: "2027-07-29",
+      returnStart: "2027-05-01", returnEnd: "2027-07-29",
+      maxPriceCad: 900, tripType: "one_way",
+    }));
+    await post(JSON.stringify({
+      email: "rt@example.com", origin: "YVR", destinations: ["YYZ"],
+      departStart: "2027-05-01", departEnd: "2027-07-29",
+      returnStart: "2027-05-08", returnEnd: "2027-08-10",
+      maxPriceCad: 900, tripType: "return", tripLengthMin: 5, tripLengthMax: 9,
+    }), "198.51.100.71");
+
+    const queued = await pendingRequests(env);
+    const ow = queued.find((r) => r.email === "ow@example.com")!;
+    const rt = queued.find((r) => r.email === "rt@example.com")!;
+
+    expect(ow.callsPerSweep).toBe(1);
+    expect(ow.callsPerSweep).toBeLessThan(rt.callsPerSweep);
+  });
+
+  it("carries the trip type onto the approved watch", async () => {
+    await post(JSON.stringify({
+      email: "ow@example.com", origin: "YVR", destinations: ["YYZ"],
+      departStart: "2027-05-01", departEnd: "2027-07-29",
+      returnStart: "2027-05-01", returnEnd: "2027-07-29",
+      maxPriceCad: 900, tripType: "one_way",
+    }));
+    const [q] = await pendingRequests(env);
+    await approveRequest(env, q.id);
+
+    const row = db.sqlite.prepare("SELECT trip_type FROM watches").get() as { trip_type: string };
+    expect(row.trip_type).toBe("one_way");
   });
 });

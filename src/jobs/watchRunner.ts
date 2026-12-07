@@ -247,11 +247,13 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
       await sendSearchReport(env, watch, { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd }, {
         isDeal: false,
         price: cheapest,
-        note: `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
+        note: query.tripLengthDays === null
+          ? `Screened ${screened.length} departure date(s) one way, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`
+          : `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
         // rangeStart/rangeEnd above are the window screened, NOT an itinerary:
         // nothing cleared the cap, so no date pair was chosen. Saying so keeps
         // the email from rendering a 180-day window as DEPART and RETURN.
-        searchWindowTripDays: query.tripLengthDays,
+        searchWindowTripDays: query.tripLengthDays ?? undefined,
       }, true);
     }
     return;

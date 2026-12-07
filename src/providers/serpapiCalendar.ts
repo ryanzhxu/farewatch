@@ -37,8 +37,15 @@ export async function searchSerpApiCalendar(query: CalendarQuery, apiKey: string
   url.searchParams.set("arrival_id", query.destination);
   url.searchParams.set("date_range_start", query.rangeStart);
   url.searchParams.set("date_range_end", query.rangeEnd);
-  url.searchParams.set("round_trip_days", String(query.tripLengthDays));
-  url.searchParams.set("type", "1");
+  // Verified against the live engine 2026-12-07: type=2 with no
+  // round_trip_days returns one priced point per departure date, each
+  // carrying outbound_date and price but no return_date.
+  if (query.tripLengthDays === null) {
+    url.searchParams.set("type", "2");
+  } else {
+    url.searchParams.set("round_trip_days", String(query.tripLengthDays));
+    url.searchParams.set("type", "1");
+  }
   url.searchParams.set("currency", "CAD");
   url.searchParams.set("hl", "en");
   url.searchParams.set("api_key", apiKey);
@@ -66,7 +73,7 @@ export async function searchSerpApiCalendar(query: CalendarQuery, apiKey: string
 
   return prices.map((p: any) => ({
     outboundDate: p.outbound_date,
-    returnDate: p.return_date,
+    returnDate: p.return_date ?? null,
     price: p.price,
     lowPrice: p.low_price === true,
   }));

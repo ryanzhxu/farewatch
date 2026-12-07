@@ -20,7 +20,7 @@ const ruther: NormalizedWatch = {
   requireSaturdayArrival: false,
   medianThresholdPct: null,
   poolType: null,
-  reportEverySearch: false, tripLengthMin: null, tripLengthMax: null,
+  reportEverySearch: false, tripLengthMin: null, tripLengthMax: null, tripType: "return" as const,
 };
 
 // Spends real SerpApi searches, so `npm test` skips it. Run it deliberately
@@ -57,7 +57,8 @@ describe.skipIf(!process.env.LIVE_SERPAPI)("LIVE end-to-end against the real cal
       );
 
       expect(points.length).toBeGreaterThan(0);
-      expect(screened.every((s) => s.combo.dateIn >= ruther.returnStart && s.combo.dateIn <= ruther.returnEnd)).toBe(true);
+      // This fixture is a RETURN watch, so every screened combo must have one.
+      expect(screened.every((s) => !!s.combo.dateIn && s.combo.dateIn >= ruther.returnStart && s.combo.dateIn <= ruther.returnEnd)).toBe(true);
       expect(screened.every((s) => s.combo.dateOut >= ruther.departStart && s.combo.dateOut <= ruther.departEnd)).toBe(true);
       if (candidate) expect(candidate.price).toBeLessThanOrEqual(ruther.maxPriceCad);
     }

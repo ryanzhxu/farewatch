@@ -7,7 +7,8 @@ export interface AlertEmailFields {
   origin: string;
   destination: string;
   dateOut: string;
-  dateIn: string;
+  /** Absent on a one-way. Nothing about a return leg is rendered then. */
+  dateIn?: string;
   price?: number;
   isDeal: boolean;
   medianPrice?: number;
@@ -115,8 +116,10 @@ const SUBJECT_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
  * Falls back to the departure date alone when the return is the same day, so
  * a degenerate trip length reads as one date rather than "14 Feb-14 Feb".
  */
-function formatSubjectDates(dateOut: string, dateIn: string): string {
+function formatSubjectDates(dateOut: string, dateIn?: string): string {
   const out = SUBJECT_DATE_FORMAT.format(new Date(`${dateOut}T00:00:00Z`));
+  // A one-way is named, not left to be inferred from a missing second date.
+  if (!dateIn) return `${out}, one way`;
   if (dateIn === dateOut) return out;
 
   const back = SUBJECT_DATE_FORMAT.format(new Date(`${dateIn}T00:00:00Z`));
@@ -274,6 +277,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   // would be a false statement about an itinerary nobody chose.
   const dateLabels = searchWindowTripDays !== undefined ? ["EARLIEST", "LATEST"] : ["DEPART", "RETURN"];
 
+  // On a one-way the second column is removed rather than left blank: an
+  // empty cell under a RETURN heading describes a leg that does not exist.
+  const hasReturn = Boolean(dateIn);
+
   // The headline names cities, matching the subject, with the IATA codes kept
   // on a second muted line. The codes cannot be dropped: a nearby-city watch
   // searches several airports that share one city name, so the city alone
@@ -295,7 +302,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     departLegTimes || returnLegTimes
       ? `<tr>
           <td style="padding:6px 16px ${hasStopsRow ? 2 : 14}px 0; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top;">${departLegTimes}</td>
-          <td style="padding:6px 0 ${hasStopsRow ? 2 : 14}px 16px; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top; border-left:1px solid ${C.rule};">${returnLegTimes}</td>
+          ${hasReturn ? `<td style="padding:6px 0 ${hasStopsRow ? 2 : 14}px 16px; font-family:${FONT}; font-size:13px; color:${C.muted}; line-height:1.6; vertical-align:top; border-left:1px solid ${C.rule};">${returnLegTimes}</td>` : ""}
         </tr>`
       : "";
 
@@ -303,7 +310,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     ? note
     : isDeal
       ? `Well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}.`
-      : `Checked ${jobLabel} for ${dateOut}&ndash;${dateIn}: cheapest found was $${price} CAD &mdash; no alert-worthy deal this time.`;
+      : `Checked ${jobLabel} for ${dateOut}${dateIn ? `&ndash;${dateIn}` : " one way"}: cheapest found was $${price} CAD &mdash; no alert-worthy deal this time.`;
 
   // Gated on the PRICE, not on `note`. Keying it off the note meant a
   // screening report put "$900" in the subject and then showed no price
@@ -331,7 +338,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           <table role="presentation" cellpadding="0" cellspacing="0" border="0">
             <tr>
               <td style="background-color:${C.accent}; border-radius:999px;">
-                <a href="https://www.google.com/travel/flights?q=Flights%20from%20${origin}%20to%20${destination}%20on%20${dateOut}%20through%20${dateIn}"
+                <a href="https://www.google.com/travel/flights?q=Flights%20from%20${origin}%20to%20${destination}%20on%20${dateOut}${dateIn ? `%20through%20${dateIn}` : ""}"
                    style="display:inline-block; padding:14px 28px; font-family:${FONT}; font-size:14px; font-weight:bold; color:${C.onAccent}; text-decoration:none;">
                   Check this fare
                 </a>
@@ -452,23 +459,23 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           <td style="padding:22px 8px 0 8px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.rule}; border-bottom:1px solid ${C.rule};">
               <tr>
-                <td style="padding:12px 16px 0 0; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px;">${dateLabels[0]}</td>
-                <td style="padding:12px 0 0 16px; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px; border-left:1px solid ${C.rule};">${dateLabels[1]}</td>
+                <td style="padding:12px 16px 0 0; font-family:${FONT}; font-size:11px; color:${C.muted}; width:${hasReturn ? "50%" : "100%"}; vertical-align:top; letter-spacing:1.2px;">${dateLabels[0]}</td>
+                ${hasReturn ? `<td style="padding:12px 0 0 16px; font-family:${FONT}; font-size:11px; color:${C.muted}; width:50%; vertical-align:top; letter-spacing:1.2px; border-left:1px solid ${C.rule};">${dateLabels[1]}</td>` : ""}
               </tr>
               <tr>
                 <td style="padding:2px 16px ${legTimesRow ? 0 : 14}px 0; font-family:${FONT}; font-size:15px; color:${C.ink}; font-weight:bold; vertical-align:top;">
                   ${formatWeekdayDate(dateOut)}
                 </td>
-                <td style="padding:2px 0 ${legTimesRow ? 0 : 14}px 16px; font-family:${FONT}; font-size:15px; color:${C.ink}; font-weight:bold; vertical-align:top; border-left:1px solid ${C.rule};">
-                  ${formatWeekdayDate(dateIn)}
-                </td>
+                ${hasReturn ? `<td style="padding:2px 0 ${legTimesRow ? 0 : 14}px 16px; font-family:${FONT}; font-size:15px; color:${C.ink}; font-weight:bold; vertical-align:top; border-left:1px solid ${C.rule};">
+                  ${formatWeekdayDate(dateIn!)}
+                </td>` : ""}
               </tr>
               ${legTimesRow}
               ${
                 hasStopsRow
                   ? `<tr>
           <td style="padding:0 16px 14px 0; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${departStops.colour}; vertical-align:top;">${departStops.text}</td>
-          <td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${returnStops_.colour}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_.text}</td>
+          ${hasReturn ? `<td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${returnStops_.colour}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_.text}</td>` : ""}
         </tr>`
                   : ""
               }
