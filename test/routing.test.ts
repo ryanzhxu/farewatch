@@ -10,7 +10,7 @@ import worker from "../src/index";
 // HTTP 200 and never ran the job, and a wrong one returned the admin Basic
 // challenge. Both look like "the token is wrong", which is what made this
 // cost an evening to find.
-const ADMIN_HOST = "https://farewatch.ryanxu.dev";
+const ADMIN_HOST = "https://admin.farewatch.ryanxu.dev";
 const basic = (pw: string) => ({ Authorization: `Basic ${btoa(`admin:${pw}`)}` });
 
 let env: unknown;

@@ -61,7 +61,7 @@ const AIRPORT_RESULT_CAP = 10;
  * when the reviewer has already decided to say yes -- the worst moment to
  * discover the data is unusable.
  */
-function validateRequestInput(v: Record<string, unknown> | null): string | null {
+export function validateRequestInput(v: Record<string, unknown> | null): string | null {
   if (!v) return "malformed body";
   const str = (k: string) => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
   const code = /^[A-Za-z]{3}$/;

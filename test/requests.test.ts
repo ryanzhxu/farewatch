@@ -122,7 +122,7 @@ describe("requests queue", () => {
 // The queue ships as an HTTP surface, so the contract the page consumes is
 // what has to hold -- not just the library functions underneath it.
 describe("requests queue over the admin API", () => {
-  const ADMIN = "https://farewatch.ryanxu.dev";
+  const ADMIN = "https://admin.farewatch.ryanxu.dev";
   const auth = { Authorization: `Basic ${btoa("admin:pw")}` };
 
   it("serves pending requests with capacity figures", async () => {
@@ -179,7 +179,7 @@ describe("requests queue over the admin API", () => {
 // a public one would start collecting strangers' names, emails and travel
 // dates before a privacy policy exists.
 describe("creating a request over the admin API", () => {
-  const ADMIN = "https://farewatch.ryanxu.dev";
+  const ADMIN = "https://admin.farewatch.ryanxu.dev";
   const auth = { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" };
   // Carries a trip length, because without one a three-month window costs
   // 100 checks a sweep and the ceiling refuses it -- which is the point.
@@ -236,7 +236,7 @@ describe("creating a request over the admin API", () => {
 // nearly twice the whole daily budget -- because the date windows admit every
 // length from 1 to 39 days.
 describe("cost ceiling on a request", () => {
-  const ADMIN = "https://farewatch.ryanxu.dev";
+  const ADMIN = "https://admin.farewatch.ryanxu.dev";
   const auth = { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" };
   const mayAboutAWeek = (over: Record<string, unknown> = {}) => JSON.stringify({
     name: "Priya N.", email: "priya@example.com", origin: "YVR", destinations: ["YYZ"],

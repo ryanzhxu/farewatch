@@ -23,7 +23,8 @@
   // those must keep resolving. src/index.ts treats both as the admin surface.
   "routes": [
     { "pattern": "farewatch.ryanxu.dev", "custom_domain": true },
-    { "pattern": "farewatcher.ryanxu.dev", "custom_domain": true }
+    { "pattern": "farewatcher.ryanxu.dev", "custom_domain": true },
+    { "pattern": "admin.farewatch.ryanxu.dev", "custom_domain": true }
   ],
   "workers_dev": true
 }

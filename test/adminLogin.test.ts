@@ -4,7 +4,7 @@ import worker from "../src/index";
 import { MAX_FAILURES } from "../src/lib/authThrottle";
 import { SESSION_COOKIE } from "../src/admin/session";
 
-const HOST = "https://farewatch.ryanxu.dev";
+const HOST = "https://admin.farewatch.ryanxu.dev";
 let env: never;
 let db: TestDb;
 

@@ -30,6 +30,26 @@ function windowStartCutoff(): string {
   return new Date(Date.now() - WINDOW_MINUTES * 60_000).toISOString();
 }
 
+/**
+ * Counts an event against a key inside a rolling window.
+ *
+ * Shared by the login throttle and the public submission limit. The table is
+ * named auth_attempts for historical reasons; the key carries the purpose,
+ * so the two cannot collide.
+ */
+export async function recordAttempt(env: Env, key: string): Promise<void> {
+  return recordAuthFailure(env, key);
+}
+
+export async function attemptsExceeded(env: Env, key: string, max: number): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT failures FROM auth_attempts WHERE ip = ? AND first_failure_at > ?`
+  )
+    .bind(key, windowStartCutoff())
+    .first<{ failures: number }>();
+  return (row?.failures ?? 0) >= max;
+}
+
 export async function recordAuthFailure(env: Env, ip: string): Promise<void> {
   const now = new Date().toISOString();
   // A failure older than the window starts a fresh count rather than adding

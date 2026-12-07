@@ -219,7 +219,7 @@ describe("E2E · unsubscribing actually stops the mail", () => {
 });
 
 describe("E2E · what is reachable without a password", () => {
-  const ADMIN_HOST = "farewatch.ryanxu.dev";
+  const ADMIN_HOST = "admin.farewatch.ryanxu.dev";
 
   // "Closed" now means a redirect to the login page for a person, or 401 for
   // an API caller -- never a WWW-Authenticate, because that header is what
