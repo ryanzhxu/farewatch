@@ -230,3 +230,86 @@ describe("form details", () => {
     expect(airports[0].country).toBe("US");
   });
 });
+
+// A public visitor gets a tighter window than the owner. This is a product
+// limit, not a budget one: 90 days is still a single calendar chunk, so the
+// worst case costs the same 15 checks either way.
+describe("the public window limit", () => {
+  const ask = (departEnd: string) => JSON.stringify({
+    email: "p@example.com", origin: "YVR", destinations: ["YYZ"],
+    departStart: "2027-05-01", departEnd,
+    returnStart: "2027-05-08", returnEnd: "2027-09-30",
+    maxPriceCad: 900, tripLengthMin: 5, tripLengthMax: 9,
+  });
+  const post = (b: string, ip = "198.51.100.60") =>
+    worker.fetch(new Request(`${PUBLIC}/api/requests`, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: b,
+    }), env as never);
+
+  it("accepts a window inside 90 days", async () => {
+    expect((await post(ask("2027-07-29"))).status).toBe(200);   // 90 days inclusive
+  });
+
+  it("refuses a longer window, in the visitor's own terms", async () => {
+    const res = await post(ask("2027-09-30"));
+    expect(res.status).toBe(400);
+    const { error } = await res.json() as { error: string };
+    expect(error).toMatch(/90 days/);
+    expect(error).not.toMatch(/check|sweep|budget/i);   // never our accounting
+  });
+
+  it("clamps the form's own picker to the same 90 days", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toMatch(/MAX_WINDOW_DAYS\s*=\s*90/);
+  });
+
+  // The owner is not a visitor. Creating a watch through the admin surface
+  // must not inherit the public form's scope limit.
+  it("does not apply the limit to the owner's own admin surface", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN}/admin/api/watches`, {
+      method: "POST",
+      headers: { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Owner long window", origin: "YVR", destinationType: "cities",
+        destinations: ["YYZ"], departStart: "2027-05-01", departEnd: "2027-10-26",
+        returnStart: "2027-05-08", returnEnd: "2027-11-10",
+        maxPriceCad: 900, priorityWeight: 1, tripLengthMin: 7, tripLengthMax: 7,
+      }),
+    }), env as never);
+
+    expect([200, 201]).toContain(res.status);
+  });
+});
+
+describe("landing motion", () => {
+  it("staggers the form in", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toContain("@keyframes rise");
+    expect(html).toMatch(/animation-delay/);
+  });
+
+  // Motion sickness and vestibular disorders are real, and the browser
+  // already carries the answer.
+  it("honours prefers-reduced-motion", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toContain("prefers-reduced-motion: reduce");
+    const block = html.slice(html.indexOf("prefers-reduced-motion"));
+    expect(block.slice(0, 220)).toMatch(/animation:\s*none/);
+  });
+
+  // The hidden state lives in the keyframe, not in a base rule. If animations
+  // are unsupported or blocked, the form must render visible rather than
+  // staying at opacity 0 forever.
+  it("never leaves the form invisible when animation does not run", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    // Comments stripped first: the prose explaining this very rule contains
+    // the words "form" and "opacity 0", and matched itself.
+    const css = html
+      .slice(html.indexOf("<style>"), html.indexOf("</style>"))
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+
+    expect(css).not.toMatch(/form\s*>?\s*[^{]*\{[^}]*opacity:\s*0/);
+    // The hidden state must come from the keyframe instead.
+    expect(css).toMatch(/@keyframes rise\s*\{\s*from\s*\{[^}]*opacity:\s*0/);
+  });
+});

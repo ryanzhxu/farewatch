@@ -67,6 +67,29 @@ export function renderSubscribePage(): string {
   .row { display: flex; gap: 14px; }
   .row > div { flex: 1; min-width: 0; }
   @media (max-width: 480px) { .row { flex-direction: column; gap: 14px; } }
+  /* Landing motion, option A. Each field rises 8px and fades in, 60ms apart,
+     top to bottom, everything settled inside half a second -- a form that
+     withholds its inputs for longer is one you cannot start typing into.
+
+     The hidden state lives in the KEYFRAME, not in a base rule. If animations
+     are unsupported or blocked, the fields render normally rather than
+     sitting at opacity 0 forever. */
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  h1, form > * { animation: rise .42s cubic-bezier(.2,.7,.3,1) both; }
+  h1 { animation-delay: 0ms; }
+  form > *:nth-child(1) { animation-delay: 60ms; }
+  form > *:nth-child(2) { animation-delay: 120ms; }
+  form > *:nth-child(3) { animation-delay: 180ms; }
+  form > *:nth-child(4) { animation-delay: 240ms; }
+  form > *:nth-child(5) { animation-delay: 300ms; }
+  form > *:nth-child(n+6) { animation-delay: 360ms; }
+
+  /* Motion sickness and vestibular disorders are real, and the browser
+     already carries the answer. */
+  @media (prefers-reduced-motion: reduce) {
+    h1, form > * { animation: none; }
+  }
+
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
   .hint.bad { color: var(--warn); font-weight: 700; }
 
@@ -183,7 +206,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
 });
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const MAX_WINDOW_DAYS = 180;   // measured against the live engine 2026-12-03
+const MAX_WINDOW_DAYS = 90;   // measured against the live engine 2026-12-03
 // The only real multiplier on cost: a sweep costs roughly
 // (2 x give-or-take + 1) calls. Seven keeps the worst case at 15, inside the
 // server's ceiling of 16, so no selection here can produce a request the
