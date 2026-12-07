@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createTestEnv, insertWatch, type TestDb } from "./fakeD1";
 import worker from "../src/index";
+import { renderUnsubscribeConfirm } from "../src/public/unsubscribePage";
 import { findWatchByUnsubscribeToken, eraseByToken } from "../src/lib/watches";
 
 const TOKEN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
@@ -87,5 +88,51 @@ describe("POST /u/:token", () => {
     expect(res.status).toBe(200);
     const row = db.sqlite.prepare("SELECT active, recipient_email FROM watches WHERE id = 'w-1'").get() as { active: number; recipient_email: string | null } | undefined;
     expect(row).toBeUndefined();
+  });
+});
+
+// Design U-D, chosen 2026-12-07. The page used to show the watch's internal
+// name -- "Friend watch: ruther_yyz" -- a label the owner wrote for himself
+// that the recipient has never seen.
+describe("what the confirm page identifies", () => {
+  const watch = {
+    origin: "YVR",
+    cities: [{ code: "YYZ" }],
+    name: "Friend watch: ruther_yyz",
+    recipientEmail: "friend@example.com",
+  };
+
+  it("shows the address about to be deleted", () => {
+    expect(renderUnsubscribeConfirm("t".repeat(32), watch)).toContain("friend@example.com");
+  });
+
+  it("never shows the internal watch name", () => {
+    const html = renderUnsubscribeConfirm("t".repeat(32), watch);
+    expect(html).not.toContain("Friend watch");
+    expect(html).not.toContain("ruther_yyz");
+  });
+
+  // The button deletes EVERY search this person has, not just the one whose
+  // link they followed. Naming a route implies otherwise, which is exactly
+  // the misunderstanding the page exists to prevent.
+  it("does not name a route, because the action is not route-scoped", () => {
+    const html = renderUnsubscribeConfirm("t".repeat(32), watch);
+    expect(html).not.toContain("YVR");
+    expect(html).not.toContain("YYZ");
+  });
+
+  it("escapes the address rather than trusting it", () => {
+    const html = renderUnsubscribeConfirm("t".repeat(32), {
+      ...watch, recipientEmail: '<script>alert(1)</script>@x.com',
+    });
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  // A watch that mails the owner has no recipient address on it.
+  it("renders without an address rather than printing null", () => {
+    const html = renderUnsubscribeConfirm("t".repeat(32), { ...watch, recipientEmail: null });
+    expect(html).not.toContain("null");
+    expect(html).toContain("Stop watching?");
   });
 });

@@ -37,6 +37,7 @@ const SHELL = (title: string, body: string) => `<!DOCTYPE html>
   .mast .w { color: var(--mint-ink); }
   h1 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.3px; }
   p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 14px; }
+  .who { font-size: 16px; font-weight: 700; margin: 18px 0 4px; word-break: break-all; }
   .route { font-size: 20px; font-weight: 700; margin: 18px 0 4px; }
   .meta { font-size: 13px; color: var(--muted); }
   form { margin-top: 24px; }
@@ -54,17 +55,35 @@ const SHELL = (title: string, body: string) => `<!DOCTYPE html>
 </div></body>
 </html>`;
 
+/**
+ * Design U-D, chosen 2026-12-07.
+ *
+ * Identifies the person by the address about to be deleted, and names no
+ * route. The old page showed the watch's internal name -- "Friend watch:
+ * ruther_yyz" -- which the owner wrote for himself and the recipient has
+ * never seen.
+ *
+ * The route is deliberately absent, and that is a correctness point rather
+ * than a tidiness one: this button deletes EVERY search the person has, not
+ * just the one whose link they followed. Printing "YVR -> YYZ" implies the
+ * action is scoped to that route, which is exactly the misunderstanding the
+ * page exists to prevent.
+ */
 export function renderUnsubscribeConfirm(
   token: string,
-  watch: { origin: string; cities: { code: string }[]; name: string }
+  watch: { recipientEmail: string | null }
 ): string {
-  const dest = watch.cities.length === 1 ? watch.cities[0].code : `${watch.cities.length} destinations`;
+  // A watch that mails the owner has no recipient address. Rendering nothing
+  // beats rendering "null" at someone.
+  const who = watch.recipientEmail
+    ? `<div class="who">${escapeHtml(watch.recipientEmail)}</div>`
+    : "";
+
   return SHELL(
     "Unsubscribe",
     `<h1>Stop watching?</h1>
   <p>This will also permanently delete your email address and searches.</p>
-  <div class="route">${escapeHtml(watch.origin)} → ${escapeHtml(dest)}</div>
-  <div class="meta">${escapeHtml(watch.name)}</div>
+  ${who}
   <form method="POST" action="/u/${encodeURIComponent(token)}">
     <button type="submit">Yes, stop watching</button>
   </form>`
