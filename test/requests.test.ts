@@ -2,10 +2,11 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { createTestEnv, type TestDb } from "./fakeD1";
 import {
   createRequest, pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep,
-  MAX_REQUEST_CALLS_PER_SWEEP,
+  MAX_REQUEST_CALLS_PER_SWEEP, callsPerSweepFor,
 } from "../src/lib/requests";
 import { listAllWatches, setWatchActive } from "../src/lib/watches";
 import worker from "../src/index";
+import { renderSubscribePage } from "../src/public/subscribePage";
 
 let env: never;
 let db: TestDb;
@@ -272,5 +273,51 @@ describe("cost ceiling on a request", () => {
     const row = db.sqlite.prepare("SELECT trip_length_min, trip_length_max FROM watches").get() as
       { trip_length_min: number; trip_length_max: number };
     expect(row).toEqual({ trip_length_min: 5, trip_length_max: 9 });
+  });
+});
+
+// Binds the form's limits to the server's ceiling. If someone loosens a
+// control without raising MAX_REQUEST_CALLS_PER_SWEEP, people would fill in a
+// form the server then rejects -- which is exactly the experience the limits
+// exist to prevent.
+describe("the public form cannot produce a request the server refuses", () => {
+  it("the worst selection the controls allow still fits the ceiling", () => {
+    const html = renderSubscribePage();
+
+    // Pulled from the page so the test breaks when the page changes.
+    const maxFlex = Number(html.match(/MAX_GIVE_OR_TAKE\s*=\s*(\d+)/)?.[1]);
+    const maxWindow = Number(html.match(/MAX_WINDOW_DAYS\s*=\s*(\d+)/)?.[1]);
+    expect(maxFlex).toBeGreaterThan(0);
+    expect(maxWindow).toBeGreaterThan(0);
+
+    const worst = callsPerSweepFor({
+      id: "worst", origin: "YVR", cities: [{ code: "YYZ", nearby: false }],
+      departStart: "2027-05-01",
+      // Inclusive span, matching what the page's clamp allows.
+      departEnd: new Date(Date.UTC(2027, 4, 1) + (maxWindow - 1) * 86_400_000).toISOString().slice(0, 10),
+      returnStart: "2027-05-08", returnEnd: "2028-06-09",
+      maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+      poolType: null, reportEverySearch: false,
+      tripLengthMin: Math.max(1, 14 - maxFlex), tripLengthMax: 14 + maxFlex,
+    } as never);
+
+    expect(worst).toBeLessThanOrEqual(MAX_REQUEST_CALLS_PER_SWEEP);
+  });
+
+  // The test above reconstructs the worst case from the constants, so it
+  // cannot see a bug in the clamp itself. This pins the arithmetic: the span
+  // is INCLUSIVE, so the last selectable day is start + (span - 1). Adding
+  // the full span makes the window 181 days, which splits into two calendar
+  // chunks and silently doubles the cost.
+  it("clamps the date picker to an inclusive window", () => {
+    const js = renderSubscribePage();
+    const clamp = js.slice(js.indexOf("function clampWindow"));
+    expect(clamp.slice(0, clamp.indexOf("}") + 1)).toContain("(MAX_WINDOW_DAYS - 1)");
+  });
+
+  it("offers give-or-take as a bounded picker, not a free number", () => {
+    const html = renderSubscribePage();
+    expect(html).toContain('id="flex"');
+    expect(html).toMatch(/<select[^>]*id="flex"/);
   });
 });
