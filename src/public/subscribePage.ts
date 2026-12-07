@@ -90,6 +90,11 @@ export function renderSubscribePage(): string {
     h1, form > * { animation: none; }
   }
 
+  .segs { display: flex; gap: 4px; padding: 4px; background: var(--rule); border-radius: 999px; }
+  .seg { flex: 1; padding: 9px 16px; font-family: inherit; font-size: 12px; font-weight: 700;
+         color: var(--muted); background: none; border: 0; border-radius: 999px; cursor: pointer; }
+  .seg.on { background: var(--ink); color: #fff; }
+
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
   .hint.bad { color: var(--warn); font-weight: 700; }
 
@@ -127,13 +132,18 @@ export function renderSubscribePage(): string {
       <div><label>Flying to</label><div class="ac"><input type="text" id="to" autocomplete="off" placeholder="City or airport"></div></div>
     </div>
 
+    <div class="segs" role="group" aria-label="Trip type">
+      <button type="button" class="seg on" id="segReturn">Return</button>
+      <button type="button" class="seg" id="segOneWay">One way</button>
+    </div>
+
     <div class="row">
       <div><label>Depart any time from<input type="date" id="d1" value="2027-03-01"></label></div>
       <div><label>…up to<input type="date" id="d2" value="2027-08-31"></label>
         <div class="hint" id="windowHint"></div></div>
     </div>
 
-    <div class="row">
+    <div class="row" id="lengthRow">
       <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1"></label></div>
       <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option><option value="4">± 4 nights</option><option value="5">± 5 nights</option><option value="6">± 6 nights</option><option value="7">± 7 nights</option></select></label></div>
     </div>
@@ -184,13 +194,17 @@ document.getElementById("f").addEventListener("submit", async (e) => {
       body: JSON.stringify({
         email: val("email"),
         origin: code("from"), destinations: [code("to")],
+        tripType,
         departStart: val("d1"), departEnd: val("d2"),
-        returnStart, returnEnd,
+        // A one-way has no return window. Sending the departure dates in its
+        // place would be inventing a trip the person did not ask for.
+        returnStart: tripType === "one_way" ? val("d1") : returnStart,
+        returnEnd: tripType === "one_way" ? val("d2") : returnEnd,
         // The length the person actually asked for. Without it the date
         // windows admit every length between them, and a month-wide window
         // costs 39 checks a sweep instead of 5.
-        tripLengthMin: Math.max(1, len - flex),
-        tripLengthMax: len + flex,
+        tripLengthMin: tripType === "one_way" ? null : Math.max(1, len - flex),
+        tripLengthMax: tripType === "one_way" ? null : len + flex,
         maxPriceCad: Number(val("cap")),
       }),
     });
@@ -306,6 +320,22 @@ function update() {
 // after the first, an over-long window is not selectable, so there is no
 // error to word. The one case clamping cannot prevent -- an end date before
 // the start -- still gets a message, because that is a real mistake.
+// One way HIDES the trip-length pair rather than disabling it. A greyed
+// field still asks to be read, and there is nothing to read here -- a one-way
+// has no length. It is also the cheapest shape we can watch: the calendar
+// engine prices a whole window in a single call when there is no return leg.
+let tripType = "return";
+function setTripType(next) {
+  tripType = next;
+  const oneWay = next === "one_way";
+  document.getElementById("segReturn").className = "seg" + (oneWay ? "" : " on");
+  document.getElementById("segOneWay").className = "seg" + (oneWay ? " on" : "");
+  document.getElementById("lengthRow").style.display = oneWay ? "none" : "";
+  update();
+}
+document.getElementById("segReturn").addEventListener("click", () => setTripType("return"));
+document.getElementById("segOneWay").addEventListener("click", () => setTripType("one_way"));
+
 function clampWindow() {
   const d1 = document.getElementById("d1");
   const d2 = document.getElementById("d2");

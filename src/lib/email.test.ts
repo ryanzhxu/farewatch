@@ -302,6 +302,49 @@ describe("renderAlertEmail", () => {
     });
   });
 
+  // A one-way has no return leg. Rendering an empty RETURN column, or a date
+  // range with nothing on the right of the dash, would both describe a trip
+  // the person is not taking.
+  describe("one-way", () => {
+    const oneWay = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2027-05-10", price: 232, isDeal: true as const,
+      departureTime: "2027-05-10 06:05", arrivalTime: "2027-05-10 14:20",
+      outboundStops: 0, outboundLayovers: [],
+    };
+
+    it("says one way in the subject, with a single date", () => {
+      const { subject } = renderAlertEmail(oneWay);
+      expect(subject).toBe("$232 to Toronto \u00b7 10 May, one way");
+    });
+
+    it("shows no RETURN column at all", () => {
+      const { html } = renderAlertEmail(oneWay);
+      expect(html).toContain("DEPART");
+      expect(html).not.toContain(">RETURN<");
+    });
+
+    it("does not invent a return date", () => {
+      const { html } = renderAlertEmail(oneWay);
+      expect(html).not.toContain("undefined");
+      expect(html).not.toContain("NaN");
+      expect(html).not.toContain("Invalid Date");
+    });
+
+    it("still carries the outbound stops", () => {
+      const { html } = renderAlertEmail({
+        ...oneWay, outboundStops: 1, outboundLayovers: [{ code: "YYC", minutes: 95 }],
+      });
+      expect(html).toContain("1 stop &middot; Calgary 1h35");
+    });
+
+    it("leaves a return trip untouched", () => {
+      const { subject, html } = renderAlertEmail({ ...oneWay, dateIn: "2027-05-24" });
+      expect(subject).toBe("$232 to Toronto \u00b7 10\u201324 May");
+      expect(html).toContain(">RETURN<");
+    });
+  });
+
   describe("subject", () => {
     const base = {
       origin: "YVR", destination: "YYZ", jobLabel: "YVR to YYZ",

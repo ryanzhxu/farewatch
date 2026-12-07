@@ -23,6 +23,7 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     reportEverySearch: false,
     tripLengthMin: null,
     tripLengthMax: null,
+    tripType: "return",
     ...overrides,
   };
 }
@@ -88,7 +89,7 @@ describe("planCalendarSweep", () => {
     );
 
     expect(plan).not.toBeNull();
-    expect(Math.min(...plan!.queries.map((q) => q.tripLengthDays))).toBe(1);
+    expect(Math.min(...plan!.queries.map((q) => q.tripLengthDays!))).toBe(1);
     expect(plan!.queries.map((q) => q.tripLengthDays)).toEqual([...Array(14)].map((_, i) => i + 1));
   });
 
@@ -322,7 +323,7 @@ describe("planCalendarSweep for weekend pools", () => {
     const plan = planCalendarSweep(weekendWatch());
     expect(plan).not.toBeNull();
     const byLength = plan!.queries.reduce<Record<number, number>>((acc, q) => {
-      acc[q.tripLengthDays] = (acc[q.tripLengthDays] ?? 0) + 1;
+      acc[q.tripLengthDays!] = (acc[q.tripLengthDays!] ?? 0) + 1;
       return acc;
     }, {});
     expect(byLength).toEqual({ 2: 12, 1: 3 });
@@ -427,5 +428,83 @@ describe("trip length bounds", () => {
   it("ignores a max below the min rather than producing nothing silently", () => {
     const plan = planCalendarSweep(mayAboutAWeek({ tripLengthMin: 9, tripLengthMax: 5 }));
     expect(plan === null || plan.queries.length === 0).toBe(true);
+  });
+});
+
+// Verified against the live engine 2026-12-07: google_flights_calendar accepts
+// type=2 with no round_trip_days and returns one priced point per departure
+// date. A one-way therefore needs ONE query per chunk, not one per trip length.
+describe("one-way sweeps", () => {
+  const oneWay = (over: Record<string, unknown> = {}) => ({
+    id: "w", origin: "YVR", cities: [{ code: "YYZ", nearby: false }],
+    departStart: "2027-05-01", departEnd: "2027-07-29",
+    returnStart: "2027-05-01", returnEnd: "2027-07-29",
+    maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+    poolType: null, reportEverySearch: false,
+    tripLengthMin: null, tripLengthMax: null, tripType: "one_way", ...over,
+  }) as never;
+
+  it("costs one query for a whole 90-day window", () => {
+    expect(planCalendarSweep(oneWay())?.queries.length).toBe(1);
+  });
+
+  it("asks the engine for a one-way, not a zero-night round trip", () => {
+    const q = planCalendarSweep(oneWay())!.queries[0];
+    expect(q.tripLengthDays).toBeNull();
+  });
+
+  it("still chunks a window longer than the engine accepts", () => {
+    const plan = planCalendarSweep(oneWay({ departStart: "2027-01-01", departEnd: "2027-12-31" }));
+    expect(plan!.queries.length).toBeGreaterThan(1);
+    for (const q of plan!.queries) expect(q.tripLengthDays).toBeNull();
+  });
+
+  it("is cheaper than the same window as a return trip", () => {
+    const ow = planCalendarSweep(oneWay())!.queries.length;
+    const rt = planCalendarSweep(oneWay({
+      tripType: "return", tripLengthMin: 5, tripLengthMax: 9,
+      returnStart: "2027-05-08", returnEnd: "2027-08-10",
+    }))!.queries.length;
+
+    expect(ow).toBeLessThan(rt);
+  });
+});
+
+describe("screening a one-way", () => {
+  const w = {
+    id: "w", origin: "YVR", cities: [{ code: "YYZ", nearby: false }],
+    departStart: "2027-05-01", departEnd: "2027-05-31",
+    returnStart: "2027-05-01", returnEnd: "2027-05-31",
+    maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+    poolType: null, reportEverySearch: false,
+    tripLengthMin: null, tripLengthMax: null, tripType: "one_way",
+  } as never;
+
+  // A one-way point carries no return_date. The round-trip filter dropped
+  // every such point, which would have made every one-way sweep silently
+  // find nothing.
+  it("keeps points that have no return date", () => {
+    const out = screenCalendarPoints(w, "YYZ", [
+      { outboundDate: "2027-05-10", returnDate: null, price: 232, lowPrice: false },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].combo.dateIn).toBeUndefined();
+  });
+
+  it("still honours the departure window", () => {
+    const out = screenCalendarPoints(w, "YYZ", [
+      { outboundDate: "2027-04-01", returnDate: null, price: 99, lowPrice: false },
+      { outboundDate: "2027-05-10", returnDate: null, price: 232, lowPrice: false },
+    ]);
+    expect(out.map((o) => o.combo.dateOut)).toEqual(["2027-05-10"]);
+  });
+
+  // A return watch must keep rejecting points with no return date, or a
+  // malformed response would be priced as if it were a valid round trip.
+  it("does not let a return watch accept a point with no return date", () => {
+    const out = screenCalendarPoints({ ...(w as object), tripType: "return" } as never, "YYZ", [
+      { outboundDate: "2027-05-10", returnDate: null, price: 232, lowPrice: false },
+    ]);
+    expect(out).toHaveLength(0);
   });
 });

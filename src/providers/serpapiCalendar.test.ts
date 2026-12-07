@@ -90,3 +90,41 @@ describe("searchSerpApiCalendar", () => {
     expect(mock).not.toHaveBeenCalled();
   });
 });
+
+// Verified against the live engine 2026-12-07: type=2 with no round_trip_days
+// returns one priced point per departure date. Nothing else asserts the URL,
+// so swapping type back to 1 was previously invisible.
+describe("one-way calendar queries", () => {
+  function captureUrl(): { url: () => string } {
+    let seen = "";
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      seen = String(u);
+      return new Response(JSON.stringify({ prices: [] }), { status: 200 });
+    }));
+    return { url: () => seen };
+  }
+
+  it("asks for a one-way and sends no trip length", async () => {
+    const cap = captureUrl();
+    await searchSerpApiCalendar(
+      { origin: "YVR", destination: "YYZ", rangeStart: "2027-05-01", rangeEnd: "2027-05-30", tripLengthDays: null },
+      "key"
+    );
+    const u = new URL(cap.url());
+
+    expect(u.searchParams.get("type")).toBe("2");
+    expect(u.searchParams.has("round_trip_days")).toBe(false);
+  });
+
+  it("still asks for a round trip when a length is given", async () => {
+    const cap = captureUrl();
+    await searchSerpApiCalendar(
+      { origin: "YVR", destination: "YYZ", rangeStart: "2027-05-01", rangeEnd: "2027-05-30", tripLengthDays: 7 },
+      "key"
+    );
+    const u = new URL(cap.url());
+
+    expect(u.searchParams.get("type")).toBe("1");
+    expect(u.searchParams.get("round_trip_days")).toBe("7");
+  });
+});

@@ -25,7 +25,7 @@ const watch: NormalizedWatch = {
   requireSaturdayArrival: false,
   medianThresholdPct: null,
   poolType: null,
-  reportEverySearch: true, tripLengthMin: null, tripLengthMax: null,
+  reportEverySearch: true, tripLengthMin: null, tripLengthMax: null, tripType: "return" as const,
 };
 
 // Renders in the footer so the real link treatment is visible, but points at a
@@ -89,7 +89,7 @@ describe.skipIf(!process.env.LIVE_SERPAPI)("LIVE calendar sweep that actually em
       origin: candidate!.combo.origin,
       destination: candidate!.combo.destination,
       dateOut: candidate!.combo.dateOut,
-      dateIn: candidate!.combo.dateIn,
+      dateIn: candidate!.combo.dateIn!,
       price: Math.round(hasReturn ? returnLeg!.price : best.price),
       isDeal: true,
       departureTime: best.departureTime,

@@ -143,6 +143,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
       medianThresholdPct: null,
       poolType: null,
       reportEverySearch: false,
+      tripType: (input!.tripType === "one_way" ? "one_way" : "return"),
       tripLengthMin: input!.tripLengthMin === undefined || input!.tripLengthMin === null ? null : Number(input!.tripLengthMin),
       tripLengthMax: input!.tripLengthMax === undefined || input!.tripLengthMax === null ? null : Number(input!.tripLengthMax),
     });

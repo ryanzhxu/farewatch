@@ -18,6 +18,8 @@ export interface NormalizedWatch {
   // before these existed.
   tripLengthMin: number | null;
   tripLengthMax: number | null;
+  /** 'one_way' has no return leg at all; the return window is ignored. */
+  tripType: "return" | "one_way";
   // When true, every search this watch performs gets reported to the owner
   // (never to recipientEmail/bccEmail) even when it's not a deal.
   reportEverySearch: boolean;
@@ -28,7 +30,8 @@ export interface WatchCombo {
   origin: string;
   destination: string;
   dateOut: string;
-  dateIn: string;
+  /** Absent on a one-way: the search layer asks for type=2 when this is unset. */
+  dateIn?: string;
   saturdayDepartureVariant?: boolean;
 }
 

@@ -7,7 +7,8 @@ import type { NormalizedWatch, WatchCombo } from "./watchPool";
 // google_flights call is for.
 export interface CalendarPricePoint {
   outboundDate: string;
-  returnDate?: string;
+  /** null or absent on a one-way: the engine returns outbound_date and price only. */
+  returnDate?: string | null;
   price: number;
   lowPrice: boolean;
 }
@@ -23,7 +24,8 @@ export interface CalendarQuery {
   destination: string;
   rangeStart: string;
   rangeEnd: string;
-  tripLengthDays: number;
+  /** null for a one-way: the engine is asked for type=2 with no round_trip_days. */
+  tripLengthDays: number | null;
 }
 
 export interface CalendarPlan {
@@ -93,6 +95,26 @@ export function planCalendarSweep(watch: NormalizedWatch): CalendarPlan | null {
   // negative, and buildSimplePool prices those return-before-departure pairs
   // for real money; expressing the trip as a length instead makes them
   // unrepresentable rather than merely filtered.
+  // A one-way has no trip length, so there is nothing to iterate: the engine
+  // prices every departure in the range in a single call. That makes it the
+  // cheapest shape we can watch, which is the reverse of what the
+  // round-trip-only planner implied.
+  if (watch.tripType === "one_way") {
+    const queries: CalendarQuery[] = [];
+    for (const city of watch.cities) {
+      for (const chunk of chunkDepartureWindow(watch.departStart, watch.departEnd)) {
+        queries.push({
+          origin: watch.origin,
+          destination: city.code,
+          rangeStart: chunk.start,
+          rangeEnd: chunk.end,
+          tripLengthDays: null,
+        });
+      }
+    }
+    return queries.length ? { queries } : null;
+  }
+
   const windowMin = Math.max(1, daysBetween(watch.departEnd, watch.returnStart));
   const windowMax = daysBetween(watch.departStart, watch.returnEnd);
 
@@ -147,16 +169,29 @@ export function screenCalendarPoints(
   const screened: ScreenedCombo[] = [];
   for (const point of points) {
     if (!Number.isFinite(point.price)) continue;
-    if (!point.returnDate) continue;
-    if (allowedComboKeys) {
+
+    // A one-way point carries no return_date. A return watch must still
+    // reject such a point -- otherwise a malformed response would be priced
+    // as though it were a valid round trip.
+    const oneWay = watch.tripType === "one_way";
+    if (!oneWay && !point.returnDate) continue;
+    // Narrowed once here rather than at each use: the guard above has already
+    // dropped a return point with no return date.
+    const returnDate = point.returnDate ?? null;
+
+    if (oneWay) {
+      if (point.outboundDate < watch.departStart || point.outboundDate > watch.departEnd) continue;
+    } else if (!returnDate) {
+      continue;
+    } else if (allowedComboKeys) {
       // Weekend pools: the pool itself is the authority on which date pairs
       // belong, so membership replaces the window check rather than
       // supplementing it -- a Friday->Sunday pair can sit outside the return
       // window as written and still be exactly what the pool asked for.
-      if (!allowedComboKeys.has(`${watch.origin}:${destination}:${point.outboundDate}:${point.returnDate}`)) continue;
+      if (!allowedComboKeys.has(`${watch.origin}:${destination}:${point.outboundDate}:${returnDate}`)) continue;
     } else {
       if (point.outboundDate < watch.departStart || point.outboundDate > watch.departEnd) continue;
-      if (point.returnDate < watch.returnStart || point.returnDate > watch.returnEnd) continue;
+      if (returnDate < watch.returnStart || returnDate > watch.returnEnd) continue;
     }
     screened.push({
       combo: {
@@ -164,7 +199,9 @@ export function screenCalendarPoints(
         origin: watch.origin,
         destination,
         dateOut: point.outboundDate,
-        dateIn: point.returnDate,
+        // undefined, not null: a one-way combo has no return leg, and the
+        // search layer keys off dateIn being absent to ask for type=2.
+        dateIn: returnDate ?? undefined,
       },
       price: point.price,
       lowPrice: point.lowPrice,

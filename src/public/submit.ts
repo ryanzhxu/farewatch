@@ -74,6 +74,7 @@ export async function handlePublicRequestSubmission(request: Request, env: Env):
     medianThresholdPct: null,
     poolType: null,
     reportEverySearch: false,
+    tripType: input!.tripType === "one_way" ? "one_way" : "return",
     tripLengthMin: input!.tripLengthMin == null ? null : Number(input!.tripLengthMin),
     tripLengthMax: input!.tripLengthMax == null ? null : Number(input!.tripLengthMax),
   });

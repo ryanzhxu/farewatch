@@ -17,6 +17,7 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     reportEverySearch: false,
     tripLengthMin: null,
     tripLengthMax: null,
+    tripType: "return",
     ...overrides,
   };
 }
