@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createTestEnv, stubNetwork, type TestDb } from "./fakeD1";
+import { createTestEnv, insertWatch, stubNetwork, type TestDb } from "./fakeD1";
 import worker from "../src/index";
 
 const PUBLIC = "https://farewatch.ryanxu.dev";
@@ -185,5 +185,49 @@ describe("the form itself", () => {
     const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
     expect(html).toContain('"/api/airports');
     expect(html).not.toContain("/admin/api/airports");
+  });
+});
+
+// farewatcher.ryanxu.dev is the pre-rename hostname. It exists for exactly
+// one reason -- unsubscribe links in already-delivered emails point at it --
+// and should never front the product under a name that is not the product's.
+describe("the legacy hostname", () => {
+  const LEGACY = "https://farewatcher.ryanxu.dev";
+
+  it("still honours an unsubscribe link, because old emails carry them", async () => {
+    const res = await worker.fetch(new Request(`${LEGACY}/u/${"0".repeat(32)}`), env as never);
+
+    expect(res.status).toBe(404);                    // dead token, but handled here
+    expect(res.headers.get("Location")).toBeNull();  // NOT redirected away
+  });
+
+  it("acts on a POST unsubscribe rather than bouncing it", async () => {
+    // A redirect would turn the POST into a GET and silently lose the action.
+    insertWatch(db, { id: "w-legacy", unsubscribe_token: "c".repeat(32) });
+    const res = await worker.fetch(
+      new Request(`${LEGACY}/u/${"c".repeat(32)}`, { method: "POST" }), env as never);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(db.sqlite.prepare("SELECT COUNT(*) n FROM watches").get()).toEqual({ n: 0 });
+  });
+
+  it("sends everything else to the real hostname, permanently", async () => {
+    for (const path of ["/", "/subscribe", "/anything"]) {
+      const res = await worker.fetch(new Request(`${LEGACY}${path}`), env as never);
+
+      expect(res.status, path).toBe(301);
+      expect(res.headers.get("Location"), path).toBe(`https://farewatch.ryanxu.dev${path}`);
+    }
+  });
+
+  it("carries the query string across the redirect", async () => {
+    const res = await worker.fetch(new Request(`${LEGACY}/?from=old`), env as never);
+    expect(res.headers.get("Location")).toBe("https://farewatch.ryanxu.dev/?from=old");
+  });
+
+  it("never serves the form under the old name", async () => {
+    const res = await worker.fetch(new Request(`${LEGACY}/`), env as never);
+    expect(await res.text()).not.toContain("Get told when your flight gets cheap");
   });
 });

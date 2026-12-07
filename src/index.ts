@@ -22,7 +22,18 @@ const ADMIN_HOSTS = ["admin.farewatch.ryanxu.dev", "farewatch.rxlab.workers.dev"
 
 // Hostnames that serve the public site. Anything under /admin is 404 here:
 // separation should be visible, not merely password-gated.
-const PUBLIC_HOSTS = ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev"];
+const PUBLIC_HOSTS = ["farewatch.ryanxu.dev"];
+
+/**
+ * The pre-rename hostname, kept for ONE reason: unsubscribe links in emails
+ * already delivered point at it, and a recipient who cannot opt out is the
+ * worst outcome this system can produce.
+ *
+ * It no longer fronts the product. Everything except /u/ is redirected to
+ * the real hostname, so the only name anyone sees is farewatch.
+ */
+const LEGACY_HOST = "farewatcher.ryanxu.dev";
+const CANONICAL_ORIGIN = "https://farewatch.ryanxu.dev";
 import { checkBasicAuth, secretsMatch } from "./admin/auth";
 import { renderLoginPage } from "./admin/loginPage";
 import {
@@ -80,6 +91,17 @@ export default {
     // clients and security scanners prefetch links, so a GET that unsubscribed
     // would quietly cut people off via their own inbox.
     const unsubscribe = url.pathname.match(/^\/u\/([A-Za-z0-9_-]{8,64})$/);
+
+    // Checked AFTER the unsubscribe match is computed but BEFORE it is acted
+    // on, so /u/ is the one thing the old hostname still serves. Redirecting
+    // it would be wrong twice over: a 301 turns a POST into a GET, which
+    // would silently discard the unsubscribe the recipient just confirmed.
+    if (url.hostname === LEGACY_HOST && !unsubscribe) {
+      return new Response(null, {
+        status: 301,
+        headers: { Location: `${CANONICAL_ORIGIN}${url.pathname}${url.search}` },
+      });
+    }
     if (unsubscribe) {
       const token = unsubscribe[1];
       if (request.method === "POST") {
