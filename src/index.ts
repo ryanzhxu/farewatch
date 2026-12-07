@@ -10,30 +10,16 @@ import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInval
 import { renderSubscribePage } from "./public/subscribePage";
 import { searchAirports } from "./lib/airportSearch";
 
-// Hostnames that ARE the admin surface. The old name stays listed so links
-// and bookmarks created before the rename keep resolving.
-// The admin surface lives on its own hostname. farewatch.ryanxu.dev is the
-// PUBLIC site -- the subscribe form -- and farewatcher.ryanxu.dev stays
-// public too, because unsubscribe links already delivered point at it.
-//
-// The workers.dev host is admin as well, so scripts and tests have a way in
-// that does not depend on DNS.
+// The admin surface lives on its own hostname; farewatch.ryanxu.dev is the
+// public site. The workers.dev host is admin too, so scripts and tests have
+// a way in that does not depend on DNS.
 const ADMIN_HOSTS = ["admin.farewatch.ryanxu.dev", "farewatch.rxlab.workers.dev"];
 
 // Hostnames that serve the public site. Anything under /admin is 404 here:
 // separation should be visible, not merely password-gated.
 const PUBLIC_HOSTS = ["farewatch.ryanxu.dev"];
 
-/**
- * The pre-rename hostname, kept for ONE reason: unsubscribe links in emails
- * already delivered point at it, and a recipient who cannot opt out is the
- * worst outcome this system can produce.
- *
- * It no longer fronts the product. Everything except /u/ is redirected to
- * the real hostname, so the only name anyone sees is farewatch.
- */
-const LEGACY_HOST = "farewatcher.ryanxu.dev";
-const CANONICAL_ORIGIN = "https://farewatch.ryanxu.dev";
+
 import { checkBasicAuth, secretsMatch } from "./admin/auth";
 import { renderLoginPage } from "./admin/loginPage";
 import {
@@ -92,16 +78,6 @@ export default {
     // would quietly cut people off via their own inbox.
     const unsubscribe = url.pathname.match(/^\/u\/([A-Za-z0-9_-]{8,64})$/);
 
-    // Checked AFTER the unsubscribe match is computed but BEFORE it is acted
-    // on, so /u/ is the one thing the old hostname still serves. Redirecting
-    // it would be wrong twice over: a 301 turns a POST into a GET, which
-    // would silently discard the unsubscribe the recipient just confirmed.
-    if (url.hostname === LEGACY_HOST && !unsubscribe) {
-      return new Response(null, {
-        status: 301,
-        headers: { Location: `${CANONICAL_ORIGIN}${url.pathname}${url.search}` },
-      });
-    }
     if (unsubscribe) {
       const token = unsubscribe[1];
       if (request.method === "POST") {
@@ -166,12 +142,10 @@ export default {
       }
       return new Response(`sent ${chosen.length}: ${chosen.map((c) => c.label).join(", ")}`);
     }
-    // On either custom domain, every path is implicitly under
-    // /admin (the domain IS the admin surface) -- normalize so "/" means the
-    // page and "/api/watches" means "/admin/api/watches", reusing the same
+    // On the admin hostname every path is implicitly under /admin (the domain
+    // IS the admin surface) -- normalise so "/" means the page and
+    // "/api/watches" means "/admin/api/watches", reusing the same
     // path-matching logic as the workers.dev/admin route.
-    // Both hostnames during and after the rename: farewatcher.ryanxu.dev is
-    // still in bookmarks and in the footer of every alert already delivered.
     const isAdminHost = ADMIN_HOSTS.includes(url.hostname);
 
     // The public site. Served before the admin normalisation so the root is

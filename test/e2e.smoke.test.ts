@@ -245,11 +245,8 @@ describe("E2E · what is reachable without a password", () => {
     // It has to be: the recipient is not the owner and has no password. Links
     // already delivered point at the old hostname, so that one must work too.
     insertWatch(db, { id: "w-a", unsubscribe_token: TOKEN_A, ...fixedDates });
-    // farewatcher.ryanxu.dev is NOT a straggler from the rename: it is kept on
-    // purpose so the unsubscribe links already sitting in clients' inboxes keep
-    // resolving. The workers.dev host is the current one -- the old
-    // cheap-flights-tracker.rxlab.workers.dev now 404s.
-    for (const host of ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev", "farewatch.rxlab.workers.dev"]) {
+    // One public name only; the pre-rename hostname was dropped 2026-12-07.
+    for (const host of ["farewatch.ryanxu.dev", "farewatch.rxlab.workers.dev"]) {
       const res = await worker.fetch(req(`/u/${TOKEN_A}`, "GET", host), env as never);
       expect(res.status, `${host} should serve the unsubscribe page`).toBe(200);
     }
