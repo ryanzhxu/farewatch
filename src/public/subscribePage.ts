@@ -75,6 +75,7 @@ export function renderSubscribePage(): string {
   .ac-list.open { display: block; }
   .ac-item { padding: 9px 12px; cursor: pointer; font-size: 13px; }
   .ac-item:hover, .ac-item.active { background: var(--tint); }
+  .ac-item .flag { margin-right: 8px; }
   .ac-item .code { font-weight: 700; margin-right: 7px; }
   .ac-item .where { color: var(--muted); font-size: 12px; }
   .ac-empty { padding: 10px 12px; color: var(--muted); font-size: 12px; }
@@ -110,8 +111,8 @@ export function renderSubscribePage(): string {
     </div>
 
     <div class="row">
-      <div><label>Trip length<input type="number" id="len" value="14" min="1"></label></div>
-      <div><label>Give or take<select id="flex"><option value="0">0 nights</option><option value="1">1 night</option><option value="2">2 nights</option><option value="3" selected>3 nights</option><option value="4">4 nights</option><option value="5">5 nights</option><option value="6">6 nights</option><option value="7">7 nights</option></select></label></div>
+      <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1"></label></div>
+      <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option><option value="4">± 4 nights</option><option value="5">± 5 nights</option><option value="6">± 6 nights</option><option value="7">± 7 nights</option></select></label></div>
     </div>
 
     <label>Tell me under (CAD)<input type="number" id="cap" value="900"></label>
@@ -202,9 +203,18 @@ function attachPicker(input) {
     input.dataset.city = a.city || a.name;
     close(); update();
   };
+  // A flag from the ISO-3166 alpha-2 code: each letter maps to its regional
+  // indicator symbol, 127397 above the ASCII capital. No extra data, no
+  // request, and it degrades to nothing on a platform without the glyphs.
+  function flagOf(cc) {
+    if (!cc || cc.length !== 2) return "";
+    return String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 127397 + c.charCodeAt(0)));
+  }
+
   const paint = () => {
     list.innerHTML = items.length
       ? items.map((a, i) => '<div class="ac-item' + (i === active ? " active" : "") + '" data-i="' + i + '">' +
+          '<span class="flag">' + flagOf(a.country) + '</span>' +
           '<span class="code">' + esc(a.iata) + '</span>' + esc(a.city || a.name) +
           '<div class="where">' + esc(a.name) + '</div></div>').join("")
       : '<div class="ac-empty">No airport matches that.</div>';
@@ -214,7 +224,7 @@ function attachPicker(input) {
     delete input.dataset.code; update();
     const q = input.value.trim();
     clearTimeout(timer);
-    if (q.length < 2) return close();
+    if (q.length < 1) return close();
     timer = setTimeout(async () => {
       const res = await fetch("/api/airports?q=" + encodeURIComponent(q));
       items = (await res.json()).airports || [];

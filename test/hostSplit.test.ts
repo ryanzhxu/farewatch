@@ -184,3 +184,49 @@ describe("the form itself", () => {
   });
 });
 
+
+describe("form details", () => {
+  it("prompts from the first character, not the second", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).not.toContain("q.length < 2");
+    expect(html).toContain("q.length < 1");
+  });
+
+  it("says what unit the trip length is in", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toMatch(/Trip length[^<]*nights/i);
+  });
+
+  // "0 nights" and "1 night" beside "2 nights" read as inconsistent typos
+  // rather than as a deliberate scale.
+  it("offers give-or-take as a consistent scale", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toContain("Exact dates");
+    expect(html).toContain("± 1 night");
+    expect(html).toContain("± 7 nights");
+  });
+
+  // Asserting the source contains "127397" passed on the COMMENT explaining
+  // the offset, not on the arithmetic. This pulls the function out of the
+  // page and runs it, so only working code satisfies it.
+  it("turns a country code into a flag", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const js = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    const start = js.indexOf("function flagOf");
+    const body = js.slice(start, js.indexOf("\n  }", start) + 4);
+    const flagOf = new Function(`${body}; return flagOf;`)() as (cc: string) => string;
+
+    expect(flagOf("US")).toBe("\u{1F1FA}\u{1F1F8}");
+    expect(flagOf("HK")).toBe("\u{1F1ED}\u{1F1F0}");
+    expect(flagOf("")).toBe("");
+    expect(flagOf("XYZ")).toBe("");
+  });
+
+  it("returns the country on each airport result, so a flag can be drawn", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/api/airports?q=jfk`), env as never);
+    const { airports } = await res.json() as { airports: { iata: string; country: string }[] };
+
+    expect(airports[0].iata).toBe("JFK");
+    expect(airports[0].country).toBe("US");
+  });
+});
