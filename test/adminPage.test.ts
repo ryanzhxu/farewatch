@@ -44,7 +44,7 @@ describe("admin page", () => {
   it("actually wires the subscribe form to the queue", () => {
     const html = renderSubscribePage();
     expect(html).not.toContain('onsubmit="return false;"');
-    expect(html).toContain("/admin/api/requests");
+    expect(html).toContain("/api/requests");
   });
 
   // Asserted on the source, not on behaviour, because there is no DOM here to

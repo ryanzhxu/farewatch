@@ -84,7 +84,7 @@ describe("auth throttling", () => {
 });
 
 describe("admin surface under repeated wrong passwords", () => {
-  const ADMIN = "https://farewatch.ryanxu.dev";
+  const ADMIN = "https://admin.farewatch.ryanxu.dev";
   const req = (pw: string) =>
     new Request(`${ADMIN}/`, { headers: { Authorization: `Basic ${btoa(`admin:${pw}`)}`, "CF-Connecting-IP": "203.0.113.9" } });
 
@@ -120,7 +120,7 @@ describe("admin surface under repeated wrong passwords", () => {
 // invisible to the admin tests -- five of seven survived the first pass for
 // exactly this reason.
 describe("/run/* under repeated wrong tokens", () => {
-  const HOST = "https://farewatch.ryanxu.dev";
+  const HOST = "https://admin.farewatch.ryanxu.dev";
   const run = (token: string, ip = "203.0.113.55") =>
     new Request(`${HOST}/run/test-email?token=${token}`, { headers: { "CF-Connecting-IP": ip } });
 

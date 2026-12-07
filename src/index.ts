@@ -11,13 +11,24 @@ import { renderSubscribePage } from "./public/subscribePage";
 
 // Hostnames that ARE the admin surface. The old name stays listed so links
 // and bookmarks created before the rename keep resolving.
-const ADMIN_HOSTS = ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev"];
+// The admin surface lives on its own hostname. farewatch.ryanxu.dev is the
+// PUBLIC site -- the subscribe form -- and farewatcher.ryanxu.dev stays
+// public too, because unsubscribe links already delivered point at it.
+//
+// The workers.dev host is admin as well, so scripts and tests have a way in
+// that does not depend on DNS.
+const ADMIN_HOSTS = ["admin.farewatch.ryanxu.dev", "farewatch.rxlab.workers.dev"];
+
+// Hostnames that serve the public site. Anything under /admin is 404 here:
+// separation should be visible, not merely password-gated.
+const PUBLIC_HOSTS = ["farewatch.ryanxu.dev", "farewatcher.ryanxu.dev"];
 import { checkBasicAuth, secretsMatch } from "./admin/auth";
 import { renderLoginPage } from "./admin/loginPage";
 import {
   issueSession, verifySession, sessionCookie, clearedSessionCookie, readSessionCookie,
 } from "./admin/session";
-import { recordAuthFailure, isLockedOut, clearAuthFailures, callerIp, retryAfterSeconds } from "./lib/authThrottle";
+import { recordAuthFailure, isLockedOut, clearAuthFailures, callerIp, retryAfterSeconds, recordAttempt, attemptsExceeded } from "./lib/authThrottle";
+import { handlePublicRequestSubmission } from "./public/submit";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
 import { pruneOldData } from "./jobs/pruneOldData";
@@ -139,6 +150,23 @@ export default {
     // Both hostnames during and after the rename: farewatcher.ryanxu.dev is
     // still in bookmarks and in the footer of every alert already delivered.
     const isAdminHost = ADMIN_HOSTS.includes(url.hostname);
+
+    // The public site. Served before the admin normalisation so the root is
+    // the form rather than a redirect to a login nobody out here can pass.
+    if (PUBLIC_HOSTS.includes(url.hostname)) {
+      if (url.pathname === "/" || url.pathname === "/subscribe") {
+        return html(renderSubscribePage());
+      }
+      // Where the form posts. Public by necessity -- the people filling it in
+      // have no password -- so it carries its own abuse limit.
+      if (url.pathname === "/api/requests" && request.method === "POST") {
+        return handlePublicRequestSubmission(request, env);
+      }
+      // No admin surface on a public hostname at all.
+      if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
+        return new Response("not found", { status: 404 });
+      }
+    }
     const adminPath =
       isAdminHost && !url.pathname.startsWith("/admin") ? `/admin${url.pathname === "/" ? "" : url.pathname}` : url.pathname;
 
