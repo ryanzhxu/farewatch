@@ -137,3 +137,53 @@ describe("public submissions", () => {
     expect(res.status).toBe(401);
   });
 });
+
+// The picker calls this on every keystroke. It lived under /admin, which the
+// split turned into a 404 on the public host -- so the autocomplete silently
+// stopped working while the field still looked normal.
+describe("public airport lookup", () => {
+  it("answers the type-ahead without a password", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/api/airports?q=vancouver`), env as never);
+    const body = await res.json() as { airports: { iata: string }[] };
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/json");
+    expect(body.airports.map((a) => a.iata)).toContain("YVR");
+  });
+
+  it("returns nothing for a blank query rather than the whole dataset", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/api/airports?q=`), env as never);
+    expect(((await res.json()) as { airports: unknown[] }).airports).toEqual([]);
+  });
+});
+
+describe("the form itself", () => {
+  it("asks for an email but not a name", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/`), env as never);
+    const html = await res.text();
+
+    expect(html).toContain('id="email"');
+    expect(html).not.toContain('id="who"');
+  });
+
+  it("accepts a submission with no name at all", async () => {
+    const res = await worker.fetch(new Request(`${PUBLIC}/api/requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.44" },
+      body: JSON.stringify({
+        email: "nameless@example.com", origin: "YVR", destinations: ["YYZ"],
+        departStart: "2027-05-01", departEnd: "2027-05-31",
+        returnStart: "2027-05-08", returnEnd: "2027-06-09",
+        maxPriceCad: 900, tripLengthMin: 5, tripLengthMax: 9,
+      }),
+    }), env as never);
+
+    expect(res.status).toBe(200);
+  });
+
+  it("points the type-ahead at the public path", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).toContain('"/api/airports');
+    expect(html).not.toContain("/admin/api/airports");
+  });
+});

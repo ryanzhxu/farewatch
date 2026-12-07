@@ -66,7 +66,6 @@ export function validateRequestInput(v: Record<string, unknown> | null): string 
   const str = (k: string) => (typeof v[k] === "string" ? (v[k] as string).trim() : "");
   const code = /^[A-Za-z]{3}$/;
 
-  if (!str("name")) return "name is required";
   // Deliberately loose: one @ with something either side. Anything stricter
   // rejects valid addresses, and the real test is whether mail arrives.
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str("email"))) return "a valid email is required";

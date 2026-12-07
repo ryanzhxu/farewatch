@@ -14,10 +14,14 @@ import { sweepCallCost } from "../jobs/calendarPlan";
  * explain later.
  */
 export interface RequestInput {
+  /**
+   * Optional. The form asks only for an email: a name adds nothing the
+   * reviewer needs and is one more piece of personal data to hold.
+   */
   /** Nights. Narrows what the date windows would otherwise admit. */
   tripLengthMin?: number | null;
   tripLengthMax?: number | null;
-  name: string;
+  name?: string;
   email: string;
   origin: string;
   destinations: string[];
@@ -90,7 +94,7 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
   )
     .bind(
       id,
-      input.name,
+      input.name ?? "",
       input.email,
       input.origin,
       JSON.stringify(input.destinations.map((code) => ({ code, nearby: false }))),
@@ -148,7 +152,7 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
   if (!req) throw new Error(`request ${id} is not pending`);
 
   const input: WatchInput = {
-    name: `${req.name} (${req.email})`,
+    name: req.name ? `${req.name} (${req.email})` : req.email,
     origin: req.origin,
     destinationType: "cities",
     destinations: req.destinations,

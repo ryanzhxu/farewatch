@@ -43,21 +43,30 @@ export function renderSubscribePage(): string {
   .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); }
   .mast span { font-weight: 700; letter-spacing: -.2px; }
   .mast .w { color: var(--mint-ink); }
-  h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 10px; }
+  h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 22px; }
   @media (max-width: 560px) { h1 { font-size: 28px; } body { padding-top: 28px; } }
   .lede { color: var(--muted); font-size: 15px; line-height: 1.5; margin: 0 0 26px; }
 
-  form { background: var(--surface); border: 1px solid var(--rule); border-radius: 18px; padding: 22px 20px; }
-  label { display: block; font-size: 12px; font-weight: 700; margin-top: 16px; }
-  label:first-child { margin-top: 0; }
-  input {
+  /* One spacing rule, applied by the container. The previous version mixed
+     margin-top on labels with gap on rows, so a field inside a two-column row
+     sat tighter than a standalone one and the form never matched the design. */
+  form { background: var(--surface); border: 1px solid var(--rule); border-radius: 18px;
+         padding: 24px 22px; display: flex; flex-direction: column; gap: 14px; }
+  label { display: block; font-size: 12px; font-weight: 700; margin: 0; }
+  input, select {
     font-family: inherit; font-size: 14px; width: 100%; margin-top: 6px;
-    padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; color: var(--ink);
+    padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px;
+    color: var(--ink); background: #fff; appearance: none; -webkit-appearance: none;
   }
-  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
+  /* The caret the native appearance would have drawn, put back by hand so the
+     select matches the inputs beside it rather than rendering as a system
+     control at a different height. */
+  select { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' fill='none' stroke='%236B7C93' stroke-width='2'/></svg>");
+           background-repeat: no-repeat; background-position: right 14px center; padding-right: 34px; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
   .row { display: flex; gap: 14px; }
   .row > div { flex: 1; min-width: 0; }
-  @media (max-width: 480px) { .row { flex-direction: column; gap: 0; } }
+  @media (max-width: 480px) { .row { flex-direction: column; gap: 14px; } }
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
   .hint.bad { color: var(--warn); font-weight: 700; }
 
@@ -85,10 +94,8 @@ export function renderSubscribePage(): string {
 <div class="col">
   <div class="mast"><span>fare<span class="w">watch</span></span></div>
   <h1>Get told when your flight gets cheap.</h1>
-  <p class="lede">We watch one route for you and email <strong>only</strong> when the fare drops. No digest, no newsletter.</p>
 
   <form id="f">
-    <label>Your name<input type="text" id="who" placeholder="Ruther Chen"></label>
     <label>Email<input type="email" id="email" placeholder="you@example.com"></label>
 
     <div class="row">
@@ -109,15 +116,8 @@ export function renderSubscribePage(): string {
 
     <label>Tell me under (CAD)<input type="number" id="cap" value="900"></label>
 
-    <div class="meter" id="meter">
-      <p id="meterLine"></p>
-      <p class="sub" id="meterSub"></p>
-      <p class="up">Want more destinations, or more trip lengths? → Plus (coming soon)</p>
-    </div>
-
     <p id="formMsg" style="display:none; margin:0 0 10px; padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.5;"></p>
     <button class="cta" id="cta" type="submit">Request this watch</button>
-    <p class="fine">Ryan reviews every request by hand before a watch starts, so approval is not instant. You'll get an email either way.</p>
   </form>
 </div>
 
@@ -158,7 +158,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: val("who"), email: val("email"),
+        email: val("email"),
         origin: code("from"), destinations: [code("to")],
         departStart: val("d1"), departEnd: val("d2"),
         returnStart, returnEnd,
@@ -216,7 +216,7 @@ function attachPicker(input) {
     clearTimeout(timer);
     if (q.length < 2) return close();
     timer = setTimeout(async () => {
-      const res = await fetch("/admin/api/airports?q=" + encodeURIComponent(q));
+      const res = await fetch("/api/airports?q=" + encodeURIComponent(q));
       items = (await res.json()).airports || [];
       active = -1; paint();
     }, 140);
@@ -261,29 +261,10 @@ function update() {
     badOrder ? "The second date must come after the first." :
     span + " days" + (tooWide ? " — the most we can watch in one go is " + MAX_WINDOW_DAYS : "");
 
-  const lengths = flex * 2 + 1;
-  const meter = document.getElementById("meter");
-  // The picker cannot exceed MAX_GIVE_OR_TAKE, so this can only trip on a
-  // date problem now. Kept because an end date before the start is still
-  // selectable and is a genuine mistake.
+  // The summary panel was removed at Ryan's request, so update() now only
+  // validates. The date hint above carries the one message clamping cannot
+  // prevent: an end date before the start.
   const over = tooWide || badOrder;
-  meter.className = "meter" + (over ? " over" : "");
-
-  const a = from.dataset.city || "your origin";
-  const b = to.dataset.city || "your destination";
-  document.getElementById("meterLine").textContent =
-    "Watching " + a + " → " + b +
-    (d1 && d2 && !badOrder ? ", any departure between " + nice(d1) + " and " + nice(d2) : "") +
-    ", for a " + (len || "—") + "-day trip" + (flex ? " ±" + flex : "") + ".";
-
-  // Plain language, never units of our budget: "39 checks per sweep" means
-  // nothing to a traveller.
-  const low = Math.max(1, len - flex);
-  const high = len + flex;
-  document.getElementById("meterSub").textContent =
-    badOrder ? "Check the dates — the second one comes first."
-    : tooWide ? "Pick a window of up to " + MAX_WINDOW_DAYS + " days."
-    : "We'll watch " + low + " to " + high + " night trips and check a few times a day. You'll hear only if it drops under your price.";
 
   document.getElementById("cta").disabled = over || !from.dataset.code || !to.dataset.code;
 }
