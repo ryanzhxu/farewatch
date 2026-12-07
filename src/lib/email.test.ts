@@ -265,6 +265,43 @@ describe("renderAlertEmail", () => {
     });
   });
 
+  // The email is read on a phone far more often than on a desktop, and a
+  // fixed pixel width cannot shrink to fit one.
+  describe("mobile layout", () => {
+    const base = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2026-12-21", dateIn: "2027-01-08", price: 412, isDeal: true as const,
+      ref: "FW-7F3A-21B4", unsubscribeUrl: "https://farewatch.ryanxu.dev/u/abc",
+    };
+
+    // width:580px wins over max-width:580px, so the body stayed 580 wide on a
+    // 390px screen and the client squeezed everything -- which is what made
+    // the footer reference collide with the Unsubscribe link.
+    it("lets the body shrink below its maximum width", () => {
+      const { html } = renderAlertEmail(base);
+      expect(html).toContain("max-width:580px");
+      expect(html).toContain("width:100%; max-width:580px");
+      // "max-width:580px" CONTAINS "width:580px", so a plain substring check
+      // passes against the fixed width it is meant to forbid.
+      expect(html).not.toMatch(/(?<!max-)width:580px/);
+    });
+
+    // Without a width on the left cell the two split by content, so the
+    // reference sat next to the link instead of at the right edge.
+    it("pushes the reference to the right edge of the footer", () => {
+      const { html } = renderAlertEmail(base);
+      const footer = html.slice(html.indexOf("Unsubscribe") - 400);
+      expect(footer).toContain("width:100%");
+      expect(footer).toContain('align="right"');
+    });
+
+    it("keeps the reference on one line", () => {
+      const { html } = renderAlertEmail(base);
+      const cell = html.slice(html.indexOf("FW-7F3A-21B4") - 300, html.indexOf("FW-7F3A-21B4"));
+      expect(cell).toContain("white-space:nowrap");
+    });
+  });
+
   describe("subject", () => {
     const base = {
       origin: "YVR", destination: "YYZ", jobLabel: "YVR to YYZ",
