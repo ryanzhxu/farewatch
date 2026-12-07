@@ -92,12 +92,32 @@ export function renderSubscribePage(): string {
      already carries the answer. */
   @media (prefers-reduced-motion: reduce) {
     h1, form > * { animation: none; }
+    .thumb, .seg, .collapsible { transition: none; }
   }
 
-  .segs { display: flex; gap: 4px; padding: 4px; background: var(--rule); border-radius: 999px; }
+  /* One thumb that travels, rather than a highlight painted on whichever
+     button is active -- that version vanished from one and reappeared on the
+     other with nothing in between, so nothing connected the two states. The
+     thumb is a sibling, not a child, because a child of the pressed button
+     could not slide past its own edge. */
+  .segs { display: flex; gap: 4px; padding: 4px; background: var(--rule);
+          border-radius: 999px; position: relative; }
+  .thumb { position: absolute; top: 4px; left: 4px; bottom: 4px;
+           width: calc(50% - 6px); background: var(--ink); border-radius: 999px;
+           transition: transform .28s cubic-bezier(.4,0,.2,1); }
+  .segs.oneway .thumb { transform: translateX(calc(100% + 4px)); }
   .seg { flex: 1; padding: 9px 16px; font-family: inherit; font-size: 12px; font-weight: 700;
-         color: var(--muted); background: none; border: 0; border-radius: 999px; cursor: pointer; }
-  .seg.on { background: var(--ink); color: #fff; }
+         color: var(--muted); background: none; border: 0; border-radius: 999px; cursor: pointer;
+         position: relative; z-index: 1; transition: color .2s ease; }
+  .seg.on { color: #fff; }
+
+  /* Collapsed with max-height rather than display:none so the row has
+     something to animate. The negative margin cancels the form's own 14px
+     gap, which a zero-height flex item still earns. */
+  .collapsible { overflow: hidden; max-height: 200px; opacity: 1;
+                 transition: max-height .28s cubic-bezier(.4,0,.2,1),
+                             opacity .2s ease, margin-bottom .28s cubic-bezier(.4,0,.2,1); }
+  .collapsible.off { max-height: 0; opacity: 0; margin-bottom: -14px; }
 
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
   .hint.bad { color: var(--warn); font-weight: 700; }
@@ -136,7 +156,8 @@ export function renderSubscribePage(): string {
       <div><label>Flying to</label><div class="ac"><input type="text" id="to" autocomplete="off" placeholder="City or airport"></div></div>
     </div>
 
-    <div class="segs" role="group" aria-label="Trip type">
+    <div class="segs" id="segs" role="group" aria-label="Trip type">
+      <span class="thumb" aria-hidden="true"></span>
       <button type="button" class="seg on" id="segReturn">Return</button>
       <button type="button" class="seg" id="segOneWay">One way</button>
     </div>
@@ -147,7 +168,7 @@ export function renderSubscribePage(): string {
         <div class="hint" id="windowHint"></div></div>
     </div>
 
-    <div class="row" id="lengthRow">
+    <div class="row collapsible" id="lengthRow">
       <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1"></label></div>
       <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option><option value="4">± 4 nights</option><option value="5">± 5 nights</option><option value="6">± 6 nights</option><option value="7">± 7 nights</option></select></label></div>
     </div>
@@ -336,7 +357,8 @@ function setTripType(next) {
   const oneWay = next === "one_way";
   document.getElementById("segReturn").className = "seg" + (oneWay ? "" : " on");
   document.getElementById("segOneWay").className = "seg" + (oneWay ? " on" : "");
-  document.getElementById("lengthRow").style.display = oneWay ? "none" : "";
+  document.getElementById("segs").className = "segs" + (oneWay ? " oneway" : "");
+  document.getElementById("lengthRow").className = "row collapsible" + (oneWay ? " off" : "");
   update();
 }
 document.getElementById("segReturn").addEventListener("click", () => setTripType("return"));
