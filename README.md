@@ -102,14 +102,18 @@ function so the same account-fallback logic covers both call shapes.
 ### A note on names
 
 The app is **Farewatch**. Three older names survive on purpose, and none of
-them is a straggler to be tidied up:
+them is a straggler to be tidied up. None of them is ever shown to anyone:
 
 - **`cheap-flights-tracker-db`** — the D1 database. Cloudflare cannot rename a
   D1 database in place; changing it means creating a new one and migrating
   every row, for no user-visible gain.
-- **`farewatcher.ryanxu.dev`** — kept as a live route alongside
-  `farewatch.ryanxu.dev`. Every unsubscribe link in an already-delivered email
-  points at it. Removing it would strand recipients who cannot opt out.
+- **`farewatcher.ryanxu.dev`** — the pre-rename hostname, still routed but no
+  longer fronting anything. It serves `/u/<token>` and nothing else; every
+  other path 301s to `farewatch.ryanxu.dev`. It exists because unsubscribe
+  links in emails already delivered point at it, and a recipient who cannot
+  opt out is the worst outcome this system can produce. The redirect is
+  deliberately NOT applied to `/u/`: a 301 turns a POST into a GET, which
+  would silently discard the unsubscribe someone just confirmed.
 - **Dated files under `docs/`** — design records describing what was true on
   the date in their filename. Rewriting them to say "farewatch" would make the
   record lie about when the rename happened.
