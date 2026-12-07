@@ -70,13 +70,17 @@ describe("routing on the admin custom domain", () => {
 
   it("does not let a /run/* token reach anything under /admin", async () => {
     const res = await worker.fetch(new Request(`${ADMIN_HOST}/api/watches?token=token`), env as never);
+    // 401 JSON now, not a Basic challenge: a run token must not open /admin,
+    // and no admin response summons the browser dialog any more.
     expect(res.status).toBe(401);
-    expect(res.headers.get("WWW-Authenticate")).toContain("Basic");
+    expect(res.headers.get("WWW-Authenticate")).toBeNull();
   });
 
   it("still requires the admin password for the admin page itself", async () => {
     const bare = await worker.fetch(new Request(`${ADMIN_HOST}/`), env as never);
-    expect(bare.status).toBe(401);
+    // A person gets the login page rather than a dialog.
+    expect(bare.status).toBe(302);
+    expect(bare.headers.get("Location")).toBe("/admin/login");
 
     const authed = await worker.fetch(new Request(`${ADMIN_HOST}/`, { headers: basic("pw") }), env as never);
     expect(authed.status).toBe(200);

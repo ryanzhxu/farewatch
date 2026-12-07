@@ -221,17 +221,23 @@ describe("E2E · unsubscribing actually stops the mail", () => {
 describe("E2E · what is reachable without a password", () => {
   const ADMIN_HOST = "farewatch.ryanxu.dev";
 
+  // "Closed" now means a redirect to the login page for a person, or 401 for
+  // an API caller -- never a WWW-Authenticate, because that header is what
+  // summons the browser dialog the login page replaces.
   it("closes every admin surface on the custom domain", async () => {
     for (const path of ["/", "/admin", "/api/watches", "/admin/api/watches", "/preview/subscribe", "/anything"]) {
       const res = await worker.fetch(req(path, "GET", ADMIN_HOST), env as never);
-      expect(res.status, `${path} should be gated`).toBe(401);
+      expect([302, 401], `${path} should be gated`).toContain(res.status);
+      expect(res.headers.get("WWW-Authenticate"), `${path} must not summon the browser dialog`).toBeNull();
+      if (res.status === 302) expect(res.headers.get("Location")).toBe("/admin/login");
     }
   });
 
   it("closes the admin API on the workers.dev host too", async () => {
     for (const path of ["/admin", "/admin/api/watches", "/admin/api/airports?q=yvr"]) {
       const res = await worker.fetch(req(path), env as never);
-      expect(res.status, `${path} should be gated`).toBe(401);
+      expect([302, 401], `${path} should be gated`).toContain(res.status);
+      expect(res.headers.get("WWW-Authenticate")).toBeNull();
     }
   });
 
