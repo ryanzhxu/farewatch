@@ -315,6 +315,78 @@ describe("landing motion", () => {
   });
 });
 
+// Design S-B, chosen 2026-12-07. The form is long enough that a reset one
+// looks exactly like one that never sent.
+describe("what the form says after Request is pressed", () => {
+  const page = () =>
+    worker.fetch(new Request(`${PUBLIC}/`), env as never).then((r) => r.text());
+
+  it("carries a confirmation panel, hidden until it is needed", async () => {
+    const html = await page();
+    expect(html).toMatch(/<div[^>]*id="confirm"[^>]*hidden/);
+    expect(html).toContain('id="again"');
+  });
+
+  // `form { display: flex }` is an author rule and beats the UA stylesheet's
+  // [hidden] { display: none }, so setting .hidden on the form did nothing and
+  // the confirmation appeared UNDER a form that was still there.
+  it("can actually hide the form it replaces", async () => {
+    const html = await page();
+    const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"))
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toMatch(/\[hidden\][^{]*\{[^}]*display:\s*none\s*!important/);
+  });
+
+  it("promises an email only on approval", async () => {
+    const html = await page();
+    expect(html).toContain("You'll get an email once this search is approved.");
+    // The old copy promised one "either way", which is no longer true: a
+    // rejected request is never written about.
+    expect(html).not.toMatch(/either way/i);
+    expect(html).not.toMatch(/in the queue/i);
+  });
+
+  // Run for real rather than matched as text: the panel is worthless if it
+  // reads the search back wrongly.
+  it("reads a return search back in the visitor's own terms", async () => {
+    const rows = (await summaryRows())({
+      origin: "YVR", destination: "YYZ", departStart: "2027-03-01",
+      departEnd: "2027-05-29", tripType: "return", len: 14, flex: 3, cap: 900,
+    });
+
+    expect(rows).toContainEqual(["Route", "YVR → YYZ"]);
+    expect(rows).toContainEqual(["Trip", "14 nights, ± 3"]);
+    expect(rows).toContainEqual(["Tell me under", "$900 CAD"]);
+  });
+
+  it("says nothing about trip length on a one-way", async () => {
+    const rows = (await summaryRows())({
+      origin: "YVR", destination: "YYZ", departStart: "2027-03-01",
+      departEnd: "2027-05-29", tripType: "one_way", len: 14, flex: 3, cap: 900,
+    });
+
+    expect(rows.map((r) => r[0])).not.toContain("Trip");
+    expect(rows).toContainEqual(["Route", "YVR → YYZ"]);
+  });
+
+  it("drops the give-or-take when the dates are exact", async () => {
+    const rows = (await summaryRows())({
+      origin: "YVR", destination: "YYZ", departStart: "2027-03-01",
+      departEnd: "2027-05-29", tripType: "return", len: 14, flex: 0, cap: 900,
+    });
+
+    expect(rows).toContainEqual(["Trip", "14 nights"]);
+  });
+
+  async function summaryRows(): Promise<(s: Record<string, unknown>) => [string, string][]> {
+    const html = await page();
+    const js = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    const start = js.indexOf("function summaryRows");
+    const body = js.slice(start, js.indexOf("\n}", start) + 2);
+    return new Function(`${body}; return summaryRows;`)() as never;
+  }
+});
+
 // The page someone reads before deciding whether to hand over an address, and
 // the only page a subscriber can still find months later.
 describe("the privacy page", () => {
