@@ -11,6 +11,7 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     returnStart: "2027-01-04",
     returnEnd: "2027-01-05",
     maxPriceCad: 350,
+    currency: "CAD",
     requireSaturdayArrival: false,
     medianThresholdPct: null,
     poolType: null,

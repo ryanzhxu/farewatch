@@ -142,7 +142,7 @@ async function evaluateForWatch(
   }
 
   const cheapest = offers.reduce((a, b) => (a.price < b.price ? a : b));
-  const median = watch.medianThresholdPct !== null ? await getRollingMedian(env, combo.origin, combo.destination) : null;
+  const median = watch.medianThresholdPct !== null ? await getRollingMedian(env, combo.origin, combo.destination, watch.currency) : null;
   const googleFlagsLow = appliesGoogleLowSignal(watch.poolType, priceInsights?.priceLevel);
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
@@ -160,7 +160,7 @@ async function evaluateForWatch(
     if (returnReservation) {
       const { offers: returnOffers } = await searchWithRetry(
         env,
-        { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
+        { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn, currency: watch.currency },
         returnReservation,
         `watch:${watch.id}:return`,
         (searchParams, apiKey) => searchSerpApiReturnLeg(searchParams, cheapest.departureToken!, apiKey)
@@ -199,6 +199,7 @@ async function evaluateForWatch(
     // search returns outbound options only, the departure_token follow-up
     // returns the return leg. Without the second call the return is genuinely
     // unknown, and undefined renders nothing rather than claiming nonstop.
+    currency: watch.currency,
     outboundStops: cheapest.stops,
     outboundLayovers: cheapest.layovers,
     returnStops: hasReturnLegData ? finalOffer.stops : undefined,
@@ -344,7 +345,7 @@ export async function runWatchOnce(env: Env, watchId: string, searched = new Map
 
   const { offers, priceInsights } = await searchWithRetry(
     env,
-    { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn },
+    { origin: combo.origin, destination: combo.destination, dateOut: combo.dateOut, dateIn: combo.dateIn, currency: watch.currency },
     reservation,
     `watch:${watch.id}`
   );

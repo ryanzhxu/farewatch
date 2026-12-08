@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { toCurrency } from "../lib/currency";
 import { buildSimplePool, buildWeekendPool, simplePoolSize } from "../jobs/watchPool";
 import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
@@ -39,6 +40,10 @@ function parseWatchInput(body: any): WatchInput | string {
     returnStart: body.returnStart,
     returnEnd: body.returnEnd,
     maxPriceCad: body.maxPriceCad,
+    // Undefined, not "CAD": the admin form has no currency field, and a hard
+    // default here would reset a EUR watch to dollars every time the owner
+    // edited anything else about it. updateWatch keeps the stored value.
+    currency: body.currency === undefined ? undefined : toCurrency(body.currency),
     recipientEmail: body.recipientEmail,
     bccEmail: body.bccEmail,
     priorityWeight: body.priorityWeight,
@@ -139,6 +144,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
       returnStart: String(input!.returnStart),
       returnEnd: String(input!.returnEnd),
       maxPriceCad: Number(input!.maxPriceCad),
+      currency: "CAD",
       requireSaturdayArrival: false,
       medianThresholdPct: null,
       poolType: null,

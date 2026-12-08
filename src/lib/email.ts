@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import { ALERTS, ownerEmail } from "../config";
 import { cityForIata } from "./airportSearch";
+import { formatMoney, toCurrency } from "./currency";
 
 export interface AlertEmailFields {
   jobLabel: string;
@@ -13,6 +14,9 @@ export interface AlertEmailFields {
   isDeal: boolean;
   medianPrice?: number;
   note?: string;
+  /** What the fare is quoted in. Absent means CAD, which is what every
+   *  watch was before currencies existed. */
+  currency?: string;
   /** Design P-A. Both or neither -- see confirmationEmail.ts for why. */
   editUrl?: string;
   passcode?: string;
@@ -252,6 +256,7 @@ function renderStops(
 
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
   const {
+    currency: quoteCurrency,
     editUrl,
     passcode,
     jobLabel,
@@ -351,11 +356,16 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
         </tr>`
       : "";
 
+  // One place decides how money is written, so the price block, the prose and
+  // the subject cannot disagree about which currency a number is in.
+  const code = toCurrency(quoteCurrency);
+  const money = (amount: number) => formatMoney(Math.round(amount), code);
+
   const prose = note
     ? note
     : isDeal
-      ? `Well below ${medianPrice !== undefined ? `the usual ~$${Math.round(medianPrice)} this route runs` : "anything this route normally runs"}.`
-      : `Checked ${jobLabel} for ${dateOut}${dateIn ? `&ndash;${dateIn}` : " one way"}: cheapest found was $${price} CAD &mdash; no alert-worthy deal this time.`;
+      ? `Well below ${medianPrice !== undefined ? `the usual ~${money(medianPrice)} this route runs` : "anything this route normally runs"}.`
+      : `Checked ${jobLabel} for ${dateOut}${dateIn ? `&ndash;${dateIn}` : " one way"}: cheapest found was ${money(price ?? 0)} &mdash; no alert-worthy deal this time.`;
 
   // Gated on the PRICE, not on `note`. Keying it off the note meant a
   // screening report put "$900" in the subject and then showed no price
@@ -370,7 +380,7 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
               <tr>
                 <td style="vertical-align:middle;">
                   <span style="font-family:${FONT}; font-size:34px; color:${C.ink}; font-weight:bold; letter-spacing:-0.5px;">$${price}</span>
-                  <span style="font-family:${FONT}; font-size:13px; color:${C.muted};">&nbsp;CAD</span>
+                  <span style="font-family:${FONT}; font-size:13px; color:${C.muted};">&nbsp;${code}</span>
                 </td>
               </tr>
             </table>

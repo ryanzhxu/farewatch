@@ -26,6 +26,8 @@ export interface CalendarQuery {
   rangeEnd: string;
   /** null for a one-way: the engine is asked for type=2 with no round_trip_days. */
   tripLengthDays: number | null;
+  /** What the engine should quote in. Absent means CAD. */
+  currency?: string;
 }
 
 export interface CalendarPlan {
@@ -82,9 +84,9 @@ export function planCalendarSweep(watch: NormalizedWatch): CalendarPlan | null {
     const queries: CalendarQuery[] = [];
     for (const city of watch.cities) {
       for (const chunk of chunks) {
-        queries.push({ origin: watch.origin, destination: city.code, rangeStart: chunk.start, rangeEnd: chunk.end, tripLengthDays: WEEKEND_TRIP_DAYS });
+        queries.push({ currency: watch.currency, origin: watch.origin, destination: city.code, rangeStart: chunk.start, rangeEnd: chunk.end, tripLengthDays: WEEKEND_TRIP_DAYS });
         if (city.nearby) {
-          queries.push({ origin: watch.origin, destination: city.code, rangeStart: chunk.start, rangeEnd: chunk.end, tripLengthDays: SATURDAY_VARIANT_DAYS });
+          queries.push({ currency: watch.currency, origin: watch.origin, destination: city.code, rangeStart: chunk.start, rangeEnd: chunk.end, tripLengthDays: SATURDAY_VARIANT_DAYS });
         }
       }
     }

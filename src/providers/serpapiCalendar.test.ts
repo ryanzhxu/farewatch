@@ -128,3 +128,31 @@ describe("one-way calendar queries", () => {
     expect(u.searchParams.get("round_trip_days")).toBe("7");
   });
 });
+
+// Currency support is a pass-through: SerpApi quotes in whatever it is asked
+// for, which is why there is no conversion anywhere in this app.
+describe("currency", () => {
+  it("asks for the one the watch chose", async () => {
+    const mock = stubFetch(LIVE_RESPONSE);
+
+    await searchSerpApiCalendar({ ...query, currency: "EUR" }, "KEY123");
+
+    expect(String(mock.mock.calls[0][0])).toContain("currency=EUR");
+  });
+
+  it("falls back to dollars when none was stated", async () => {
+    const mock = stubFetch(LIVE_RESPONSE);
+
+    await searchSerpApiCalendar(query, "KEY123");
+
+    expect(String(mock.mock.calls[0][0])).toContain("currency=CAD");
+  });
+
+  it("passes the code through verbatim rather than mapping it", async () => {
+    const mock = stubFetch(LIVE_RESPONSE);
+
+    await searchSerpApiCalendar({ ...query, currency: "HKD" }, "KEY123");
+
+    expect(String(mock.mock.calls[0][0])).toContain("currency=HKD");
+  });
+});

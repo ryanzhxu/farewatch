@@ -3,6 +3,7 @@ import { CALENDAR_SCREENING_ENABLED, ALERTS } from "../config";
 import { sendAlert } from "./email";
 import { renderConfirmationEmail } from "./confirmationEmail";
 import { ensurePasscodeForClient } from "./editAccess";
+import { toCurrency } from "./currency";
 import { createWatch, listAllWatches, setWatchActive, type WatchInput } from "./watches";
 import { simplePoolSize, buildWeekendPool, type NormalizedWatch } from "../jobs/watchPool";
 import { sweepCallCost } from "../jobs/calendarPlan";
@@ -35,6 +36,8 @@ export interface RequestInput {
   returnStart: string;
   returnEnd: string;
   maxPriceCad: number;
+  /** What SerpApi is asked to quote in. Defaults to CAD. */
+  currency?: string;
 }
 
 export interface PendingRequest extends RequestInput {
@@ -59,6 +62,7 @@ function asNormalized(r: RequestInput & { id: string }): NormalizedWatch {
     returnStart: r.returnStart,
     returnEnd: r.returnEnd,
     maxPriceCad: r.maxPriceCad,
+    currency: toCurrency(r.currency),
     requireSaturdayArrival: false,
     medianThresholdPct: null,
     poolType: null,
@@ -95,8 +99,8 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
   const id = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO requests (id, name, email, origin, destinations, depart_start, depart_end,
-       return_start, return_end, max_price_cad, trip_type, trip_length_min, trip_length_max, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+       return_start, return_end, max_price_cad, trip_type, trip_length_min, trip_length_max, currency, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
   )
     .bind(
       id,
@@ -112,6 +116,7 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
       input.tripType === "one_way" ? "one_way" : "return",
       input.tripLengthMin ?? null,
       input.tripLengthMax ?? null,
+      toCurrency(input.currency),
       new Date().toISOString()
     )
     .run();
@@ -135,6 +140,7 @@ export async function pendingRequests(env: Env): Promise<PendingRequest[]> {
       returnStart: String(r.return_start),
       returnEnd: String(r.return_end),
       maxPriceCad: Number(r.max_price_cad),
+      currency: toCurrency(r.currency),
       tripType: r.trip_type === "one_way" ? "one_way" : "return",
       tripLengthMin: r.trip_length_min === null || r.trip_length_min === undefined ? null : Number(r.trip_length_min),
       tripLengthMax: r.trip_length_max === null || r.trip_length_max === undefined ? null : Number(r.trip_length_max),
@@ -169,6 +175,7 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
     returnStart: req.returnStart,
     returnEnd: req.returnEnd,
     maxPriceCad: req.maxPriceCad,
+    currency: toCurrency(req.currency),
     recipientEmail: req.email,
     priorityWeight: 1,
     tripType: req.tripType ?? "return",
@@ -215,6 +222,7 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
       tripLengthMin: req.tripLengthMin,
       tripLengthMax: req.tripLengthMax,
       maxPriceCad: req.maxPriceCad,
+      currency: toCurrency(req.currency),
       unsubscribeUrl: watch?.unsubscribeToken
         ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
         : undefined,

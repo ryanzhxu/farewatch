@@ -44,17 +44,28 @@ export async function logPriceCheck(
  */
 export const MEDIAN_WINDOW_DAYS = 180;
 
+/**
+ * `currency` is not optional for a reason.
+ *
+ * Prices on one route can now be stored in several currencies, and this
+ * number decides whether a fare is "below the usual". Mixing units would make
+ * 640 EUR look cheaper than 900 CAD and nothing anywhere would report an
+ * error -- the deal decision would simply be wrong. A route priced in a new
+ * currency therefore has no median until it has its own history, which is the
+ * accepted cost of quoting people in their own money without converting.
+ */
 export async function getRollingMedian(
   env: Env,
   origin: string,
   destination: string,
+  currency: string,
   sinceDays = MEDIAN_WINDOW_DAYS
 ): Promise<number | null> {
   const since = new Date(Date.now() - sinceDays * 86400000).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT price FROM price_checks WHERE origin = ? AND destination = ? AND checked_at >= ? ORDER BY price`
+    `SELECT price FROM price_checks WHERE origin = ? AND destination = ? AND currency = ? AND checked_at >= ? ORDER BY price`
   )
-    .bind(origin, destination, since)
+    .bind(origin, destination, currency, since)
     .all<{ price: number }>();
   if (!results.length) return null;
   const mid = Math.floor(results.length / 2);
