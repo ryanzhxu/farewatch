@@ -2,6 +2,7 @@ import type { Env } from "../env";
 import { CALENDAR_SCREENING_ENABLED, ALERTS } from "../config";
 import { sendAlert } from "./email";
 import { renderConfirmationEmail } from "./confirmationEmail";
+import { ensurePasscodeForClient } from "./editAccess";
 import { createWatch, listAllWatches, setWatchActive, type WatchInput } from "./watches";
 import { simplePoolSize, buildWeekendPool, type NormalizedWatch } from "../jobs/watchPool";
 import { sweepCallCost } from "../jobs/calendarPlan";
@@ -193,6 +194,16 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
   // catch: a watch that runs while its owner was never told is recoverable by
   // resending, but a request left unapproved because Resend had a bad minute
   // is a silent dead end for everyone involved.
+  // Minted here so the very first email can print it. A code created lazily
+  // on the first edit attempt would mean the email that carries it is the one
+  // email that cannot carry it.
+  const client = await env.DB.prepare(`SELECT client_id FROM watches WHERE id = ?`)
+    .bind(watchId)
+    .first<{ client_id: number | null }>();
+  const passcode = client?.client_id != null
+    ? await ensurePasscodeForClient(env, client.client_id)
+    : undefined;
+
   try {
     const watch = await listAllWatches(env).then((all) => all.find((w) => w.id === watchId));
     const { subject, html } = renderConfirmationEmail({
@@ -207,6 +218,10 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
       unsubscribeUrl: watch?.unsubscribeToken
         ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
         : undefined,
+      editUrl: watch?.unsubscribeToken
+        ? `${ALERTS.publicBaseUrl}/edit/${watch.unsubscribeToken}`
+        : undefined,
+      passcode,
     });
     await sendAlert(env, subject, html, req.email);
   } catch (err: unknown) {

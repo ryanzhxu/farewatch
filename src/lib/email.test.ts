@@ -316,6 +316,20 @@ describe("renderAlertEmail", () => {
       expect(html).toContain('href="https://farewatch.ryanxu.dev/privacy"');
     });
 
+    // Design P-A: the alert ends the same way the confirmation does.
+    it("offers Edit search and prints the code", () => {
+      const { html } = renderAlertEmail({
+        ...base, editUrl: "https://farewatch.ryanxu.dev/edit/abc", passcode: "K4F9Q2",
+      });
+      expect(html).toContain('href="https://farewatch.ryanxu.dev/edit/abc"');
+      expect(html).toContain("Editing asks for K4F9Q2");
+    });
+
+    it("shows no edit link when there is no code to go with it", () => {
+      const { html } = renderAlertEmail({ ...base, editUrl: "https://x/edit/abc" });
+      expect(html).not.toContain("Edit search");
+    });
+
     // The owner's own jobs render with no unsubscribe link. A Privacy link
     // there would be noise on mail only one person ever reads.
     it("is absent when there is no unsubscribe link", () => {

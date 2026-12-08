@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import type { FlightOffer, PriceInsights } from "../types";
+import { ensurePasscodeForClient } from "../lib/editAccess";
 import { ALERTS, ownerEmail, CALLS_PER_TICK, CALENDAR_SCREENING_ENABLED } from "../config";
 import {
   sweepStrategy,
@@ -54,7 +55,17 @@ async function deliverWatchEmail(
       ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
       : undefined;
 
-  const { subject, html } = renderAlertEmail({ ...fields, ref, unsubscribeUrl });
+  // Same token the unsubscribe link uses, so the two halves of the footer
+  // cannot disagree about which search they mean. The code is looked up only
+  // for a client's own mail; the owner's copies carry neither.
+  const edit = unsubscribeUrl && watch.clientId != null
+    ? {
+        editUrl: `${ALERTS.publicBaseUrl}/edit/${watch.unsubscribeToken}`,
+        passcode: await ensurePasscodeForClient(env, watch.clientId),
+      }
+    : {};
+
+  const { subject, html } = renderAlertEmail({ ...fields, ref, unsubscribeUrl, ...edit });
 
   if (audience === "owner") {
     await sendAlert(env, subject, html, ownerEmail(env));

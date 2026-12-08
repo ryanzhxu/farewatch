@@ -9,6 +9,7 @@ import { findWatchByUnsubscribeToken, eraseByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
 import { renderPrivacyPage } from "./public/privacyPage";
+import { handleEditRoute } from "./public/edit";
 import { searchAirports } from "./lib/airportSearch";
 
 // The admin surface lives on its own hostname; farewatch.ryanxu.dev is the
@@ -160,6 +161,10 @@ export default {
       if (url.pathname === "/privacy") {
         return html(renderPrivacyPage());
       }
+      // The subscriber's own edit surface. Gated by the code from their
+      // email, never by the admin password.
+      const edited = await handleEditRoute(request, env, url.pathname);
+      if (edited) return edited;
       // Where the form posts. Public by necessity -- the people filling it in
       // have no password -- so it carries its own abuse limit.
       // The type-ahead. Reads a bundled dataset, touches neither D1 nor

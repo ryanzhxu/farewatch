@@ -21,9 +21,9 @@ const MAX_SUBMISSIONS_PER_IP = 5;
  * cap, because an owner choosing to spend their own quota is a different
  * thing from a stranger doing it.
  */
-const MAX_PUBLIC_WINDOW_DAYS = 90;
+export const MAX_PUBLIC_WINDOW_DAYS = 90;
 
-function windowTooWide(departStart: string, departEnd: string): boolean {
+export function windowTooWide(departStart: string, departEnd: string): boolean {
   const days =
     Math.floor((Date.parse(`${departEnd}T00:00:00Z`) - Date.parse(`${departStart}T00:00:00Z`)) / 86_400_000) + 1;
   return Number.isFinite(days) && days > MAX_PUBLIC_WINDOW_DAYS;
