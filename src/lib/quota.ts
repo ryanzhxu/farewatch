@@ -13,11 +13,23 @@ export interface SerpApiReservation {
   key: string;
 }
 
-function accounts(env: Env): Account[] {
+/**
+ * Exported so a test can check it against SERPAPI_ACCOUNT_COUNT. Those two
+ * have to agree: a key listed here but not counted is quota that is never
+ * spent, and a count higher than this list reserves calls against an account
+ * that does not exist.
+ *
+ * The names are the keys of call_budget_accounts, so they must stay stable --
+ * renaming one would silently reset that account's usage for the day.
+ */
+export function serpApiAccounts(env: Env): Account[] {
   return [
     { name: "a", key: env.SERPAPI_KEY },
     { name: "b", key: env.SERPAPI_KEY_2 },
     { name: "c", key: env.SERPAPI_KEY_3 },
+    { name: "d", key: env.SERPAPI_KEY_4 },
+    { name: "e", key: env.SERPAPI_KEY_5 },
+    { name: "f", key: env.SERPAPI_KEY_6 },
   ];
 }
 
@@ -44,7 +56,7 @@ export async function reserveSerpApiCall(env: Env): Promise<SerpApiReservation |
     .all<{ account: string; calls_used: number }>();
   const usage = Object.fromEntries(results.map((r) => [r.account, r.calls_used]));
 
-  for (const { name, key } of accountsByLeastUsed(accounts(env), usage)) {
+  for (const { name, key } of accountsByLeastUsed(serpApiAccounts(env), usage)) {
     const exhausted = await env.DB.prepare(`SELECT 1 FROM account_exhausted WHERE day = ? AND account = ?`)
       .bind(day, name)
       .first();

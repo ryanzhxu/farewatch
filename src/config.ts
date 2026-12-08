@@ -46,12 +46,18 @@ export const ALERTS = {
 // costs strictly fewer calls than the direct sweep will actually use it.
 export const CALENDAR_SCREENING_ENABLED = true;
 
-// 3 SerpApi free-tier accounts, 7/day each (250/month, with margin) = 21/day total.
+// 6 SerpApi free-tier accounts, 7/day each (250/month, with margin) = 42/day.
+//
+// 7 rather than 250/30 = 8.3 on purpose: a month's allowance spent evenly
+// still leaves room for the retries and the odd manual run. Observed
+// 2026-12-07, before the three new accounts went in: one account had reached
+// 250/250 and was dead for the month while the other two sat at 157 and 173,
+// so the margin is doing real work.
 export const CALLS_PER_ACCOUNT_PER_DAY = 7;
-export const SERPAPI_ACCOUNT_COUNT = 3;
+export const SERPAPI_ACCOUNT_COUNT = 6;
 // Scheduled cron fires per day -- see triggers.crons in wrangler.jsonc.
 export const TICKS_PER_DAY = 7;
-// 21 calls/day spread across the existing 7 cron fires/day, split across
+// 42 calls/day spread across the existing 7 cron fires/day, split across
 // active `watches` rows by weight -- see src/jobs/watchRunner.ts.
 export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / TICKS_PER_DAY;
 

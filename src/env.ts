@@ -3,6 +3,9 @@ export interface Env {
   SERPAPI_KEY: string;
   SERPAPI_KEY_2: string;
   SERPAPI_KEY_3: string;
+  SERPAPI_KEY_4: string;
+  SERPAPI_KEY_5: string;
+  SERPAPI_KEY_6: string;
   IGNAV_API_KEY: string;
   RESEND_API_KEY: string;
   RUN_TOKEN: string;

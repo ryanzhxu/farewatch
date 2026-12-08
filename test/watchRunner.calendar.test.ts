@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { serpApiAccounts } from "../src/lib/quota";
 import { createTestEnv, insertWatch, stubNetwork, type TestDb } from "./fakeD1";
 
 // CALENDAR_SCREENING_ENABLED is a module constant, so the only way to exercise
@@ -219,9 +220,11 @@ describe("runWatchOnce with screening enabled", () => {
 
   it("spends nothing at all once the day's budget is exhausted", async () => {
     const id = insertWatch(db);
-    // 7 calls per account x 3 accounts, all already spent today.
+    // Every account drained, taken from the real list rather than a copy of
+    // it: hardcoding "a","b","c" here meant adding accounts four to six left
+    // this test passing against a budget that was no longer exhausted.
     const today = new Date().toISOString().slice(0, 10);
-    for (const account of ["a", "b", "c"]) {
+    for (const { name: account } of serpApiAccounts(env as never)) {
       db.sqlite
         .prepare("INSERT INTO call_budget_accounts (day, account, calls_used) VALUES (?, ?, 7)")
         .run(today, account);
