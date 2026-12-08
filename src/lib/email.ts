@@ -62,6 +62,10 @@ function escapeAttr(str: string): string {
   return escapeHtml(str).replace(/"/g, "&quot;");
 }
 
+// Shared with confirmationEmail.ts so both emails cannot drift in palette or
+// typeface. Kept as internal names here because every line below uses them.
+export { C as EMAIL_COLOURS, FONT as EMAIL_FONT };
+
 export function escapeHtml(str: string): string {
   return str.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] as string);
 }

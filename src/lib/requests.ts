@@ -1,5 +1,7 @@
 import type { Env } from "../env";
-import { CALENDAR_SCREENING_ENABLED } from "../config";
+import { CALENDAR_SCREENING_ENABLED, ALERTS } from "../config";
+import { sendAlert } from "./email";
+import { renderConfirmationEmail } from "./confirmationEmail";
 import { createWatch, listAllWatches, setWatchActive, type WatchInput } from "./watches";
 import { simplePoolSize, buildWeekendPool, type NormalizedWatch } from "../jobs/watchPool";
 import { sweepCallCost } from "../jobs/calendarPlan";
@@ -185,6 +187,31 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
   )
     .bind(watchId, new Date().toISOString(), id)
     .run();
+
+  // The only word a subscriber gets before a fare drops, so it is sent here
+  // and nowhere else. Deliberately AFTER the watch is live and inside its own
+  // catch: a watch that runs while its owner was never told is recoverable by
+  // resending, but a request left unapproved because Resend had a bad minute
+  // is a silent dead end for everyone involved.
+  try {
+    const watch = await listAllWatches(env).then((all) => all.find((w) => w.id === watchId));
+    const { subject, html } = renderConfirmationEmail({
+      origin: req.origin,
+      destination: req.destinations[0],
+      departStart: req.departStart,
+      departEnd: req.departEnd,
+      tripType: req.tripType ?? "return",
+      tripLengthMin: req.tripLengthMin,
+      tripLengthMax: req.tripLengthMax,
+      maxPriceCad: req.maxPriceCad,
+      unsubscribeUrl: watch?.unsubscribeToken
+        ? `${ALERTS.publicBaseUrl}/u/${watch.unsubscribeToken}`
+        : undefined,
+    });
+    await sendAlert(env, subject, html, req.email);
+  } catch (err: unknown) {
+    console.error("confirmation email failed", watchId, err);
+  }
 
   return watchId;
 }
