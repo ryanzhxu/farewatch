@@ -13,6 +13,9 @@ export interface AlertEmailFields {
   isDeal: boolean;
   medianPrice?: number;
   note?: string;
+  /** Design P-A. Both or neither -- see confirmationEmail.ts for why. */
+  editUrl?: string;
+  passcode?: string;
   // Outbound leg's actual clock times, e.g. "2026-12-19 10:35".
   departureTime?: string;
   arrivalTime?: string;
@@ -221,6 +224,8 @@ function renderStops(
 
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
   const {
+    editUrl,
+    passcode,
     jobLabel,
     origin,
     destination,
@@ -371,21 +376,36 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   const refCell = ref
     ? `<td align="right" style="font-family:${FONT}; font-size:10px; color:#9AA8B8; letter-spacing:0.4px; white-space:nowrap; padding-left:12px;">${escapeHtml(ref)}</td>`
     : "";
+  // Design P-A: Edit sits beside Unsubscribe and the code goes beneath, so a
+  // reader who wants to change something never has to find another email.
+  const canEdit = Boolean(editUrl && passcode);
+  const footerLink = (href: string, label: string) =>
+    `<a href="${escapeAttr(href)}" style="color:${C.muted}; text-decoration:underline;">${label}</a>`;
+  const footerLinks = [
+    canEdit ? footerLink(editUrl!, "Edit search") : "",
+    footerLink(unsubscribeUrl ?? "", "Unsubscribe"),
+    footerLink(`${ALERTS.publicBaseUrl}/privacy`, "Privacy"),
+  ].filter(Boolean).join(`<span style="color:#C3CDD8;"> &middot; </span>`);
+
+  const passcodeRow = canEdit
+    ? `<tr>
+          <td style="padding:6px 8px 0 8px; font-family:${FONT}; font-size:10px; color:#9AA8B8;">
+            Editing asks for ${escapeHtml(passcode!)}
+          </td>
+        </tr>`
+    : "";
+
   const unsubscribeRow = unsubscribeUrl || ref
     ? `<tr>
           <td style="padding:12px 8px 0 8px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
               <td style="font-family:${FONT}; font-size:12px; width:100%;">${
-                unsubscribeUrl
-                  ? `<a href="${escapeAttr(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a>` +
-                    `<span style="color:#C3CDD8;"> &middot; </span>` +
-                    `<a href="${ALERTS.publicBaseUrl}/privacy" style="color:${C.muted}; text-decoration:underline;">Privacy</a>`
-                  : "&nbsp;"
+                unsubscribeUrl ? footerLinks : "&nbsp;"
               }</td>
               ${refCell}
             </tr></table>
           </td>
-        </tr>`
+        </tr>${passcodeRow}`
     : "";
 
   // Option C, chosen 2026-12-05: a tinted pill on its own line in the footer,

@@ -55,6 +55,7 @@ interface WatchRow {
   unsubscribe_token: string | null;
   public_ref: string | null;
   client_ref: string | null;
+  client_id: number | null;
 }
 
 export type Watch = NormalizedWatch & {
@@ -75,6 +76,9 @@ export type Watch = NormalizedWatch & {
   // authorisation, unlike unsubscribeToken, which is a credential.
   searchRef: string | null;
   clientRef: string | null;
+  // The clients row behind this watch. Needed to reach the passcode that
+  // guards editing; null for the owner's own watches, which have no client.
+  clientId: number | null;
 };
 
 function destinationsColumn(input: WatchInput): string {
@@ -116,6 +120,7 @@ function normalizeRow(row: WatchRow): Watch {
     unsubscribeToken: row.unsubscribe_token,
     searchRef: row.public_ref,
     clientRef: row.client_ref,
+    clientId: row.client_id ?? null,
   };
 }
 

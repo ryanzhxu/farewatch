@@ -24,6 +24,10 @@ export interface ConfirmationEmailFields {
   tripLengthMax?: number | null;
   maxPriceCad: number;
   unsubscribeUrl?: string;
+  /** Both or neither: a link with no code, or a code with no page to type it
+   *  into, each send someone to a dead end. */
+  editUrl?: string;
+  passcode?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -75,7 +79,8 @@ function summaryRows(f: ConfirmationEmailFields): [string, string][] {
 export function renderConfirmationEmail(
   fields: ConfirmationEmailFields
 ): { subject: string; html: string } {
-  const { origin, destination, departStart, departEnd, unsubscribeUrl } = fields;
+  const { destination, departStart, departEnd, unsubscribeUrl, editUrl, passcode } = fields;
+  const canEdit = Boolean(editUrl && passcode);
 
   // Short and to the point, like the fare subjects: what it is, where, when.
   const subject = `Now watching: ${cityForIata(destination)} · ${short(departStart)}–${short(departEnd)}`;
@@ -90,17 +95,29 @@ export function renderConfirmationEmail(
     )
     .join("");
 
-  // Mirrors the alert footer so both emails end the same way. The edit link
-  // is NOT here yet: the page it would point at does not exist, and a live
-  // link to a 404 is worse than no link.
-  const footer = unsubscribeUrl
-    ? `
+  // Mirrors the alert footer so both emails end the same way: design P-A,
+  // Edit first because this is the one email sent before anything has
+  // happened, and changing the search is the only action it can offer.
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color:${C.muted}; text-decoration:underline;">${label}</a>`;
+  const sep = `<span style="color:#C3CDD8;"> &middot; </span>`;
+  const links = [
+    canEdit ? link(editUrl!, "Edit search") : "",
+    unsubscribeUrl ? link(unsubscribeUrl, "Unsubscribe") : "",
+    link(`${ALERTS.publicBaseUrl}/privacy`, "Privacy"),
+  ].filter(Boolean).join(sep);
+
+  const footer = `
         <tr>
           <td style="padding:14px 8px 0 8px; font-family:${FONT}; font-size:12px;">
-            <a href="${escapeHtml(unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe</a><span style="color:#C3CDD8;"> &middot; </span><a href="${ALERTS.publicBaseUrl}/privacy" style="color:${C.muted}; text-decoration:underline;">Privacy</a>
+            ${links}
           </td>
-        </tr>`
-    : "";
+        </tr>${canEdit ? `
+        <tr>
+          <td style="padding:6px 8px 0 8px; font-family:${FONT}; font-size:11px; color:#9AA8B8;">
+            Editing asks for ${escapeHtml(passcode!)}
+          </td>
+        </tr>` : ""}`;
 
   const html = `<!DOCTYPE html>
 <html>

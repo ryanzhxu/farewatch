@@ -61,6 +61,26 @@ describe("renderConfirmationEmail", () => {
     expect(html).toContain('href="https://farewatch.ryanxu.dev/privacy"');
   });
 
+  // Design P-A: a third link, with the code printed beneath it. This is the
+  // email most likely to be kept, so it is the one that must carry both.
+  it("offers the edit link and prints the code", () => {
+    const { html } = renderConfirmationEmail({
+      ...base, editUrl: "https://farewatch.ryanxu.dev/edit/abc", passcode: "K4F9Q2",
+    });
+    expect(html).toContain('href="https://farewatch.ryanxu.dev/edit/abc"');
+    expect(html).toContain("Edit search");
+    expect(html).toContain("Editing asks for K4F9Q2");
+  });
+
+  // A code with no page to type it into, or a link with no code, would each
+  // send someone to a dead end.
+  it("shows neither half when either is missing", () => {
+    expect(renderConfirmationEmail({ ...base, editUrl: "https://x/edit/abc" }).html)
+      .not.toContain("Edit search");
+    expect(renderConfirmationEmail({ ...base, passcode: "K4F9Q2" }).html)
+      .not.toContain("Editing asks for");
+  });
+
   // An exact-dates request has min === max. "± 0" is the typo the form was
   // already fixed for; it must not reappear here.
   it("drops the give-or-take when it is zero", () => {
