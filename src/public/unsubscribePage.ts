@@ -1,4 +1,5 @@
 import { escapeHtml } from "../lib/email";
+import { WORDMARK_PX, WORDMARK_DOT_PX } from "../lib/brand";
 
 // Soft consumer theme, signed off 2026-12-04. DM Sans is loaded from Google
 // Fonts here because this is a web page; the alert email cannot use a webfont
@@ -32,8 +33,8 @@ const SHELL = (title: string, body: string) => `<!DOCTYPE html>
     padding: 32px 28px; max-width: 460px; width: 100%;
   }
   .mast { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; }
-  .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); }
-  .mast span { font-weight: 700; font-size: 14px; letter-spacing: -.2px; }
+  .dot { width:${WORDMARK_DOT_PX}px; height:${WORDMARK_DOT_PX}px; border-radius:${WORDMARK_DOT_PX / 2}px; background: var(--accent); }
+  .mast span { font-weight: 700; font-size: ${WORDMARK_PX}px; letter-spacing: -.2px; }
   .mast .w { color: var(--mint-ink); }
   h1 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.3px; }
   p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 14px; }

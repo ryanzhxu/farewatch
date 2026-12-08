@@ -1,4 +1,5 @@
 import { ALERTS } from "../config";
+import { WORDMARK_PX } from "./brand";
 import { escapeHtml, EMAIL_COLOURS as C, EMAIL_FONT as FONT } from "./email";
 import { cityForIata } from "./airportSearch";
 import { formatMoney, toCurrency } from "./currency";
@@ -133,7 +134,7 @@ export function renderConfirmationEmail(
     <td align="center" style="padding:36px 16px;">
       <table role="presentation" width="580" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:580px;">
         <tr>
-          <td style="padding:0 8px 26px 8px; font-family:${FONT}; font-size:14px; font-weight:bold; letter-spacing:-0.2px;">
+          <td style="padding:0 8px 26px 8px; font-family:${FONT}; font-size:${WORDMARK_PX}px; font-weight:bold; letter-spacing:-0.2px;">
             <span style="color:${C.ink};">fare</span><span style="color:${C.mintInk};">watch</span>
           </td>
         </tr>

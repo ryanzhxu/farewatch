@@ -1,4 +1,5 @@
 import { SUPPORTED_CURRENCIES, DEFAULT_CURRENCY } from "../lib/currency";
+import { WORDMARK_PX, WORDMARK_DOT_PX } from "../lib/brand";
 
 /**
  * Public subscribe page, Soft consumer theme (approved 2026-12-05).
@@ -45,8 +46,8 @@ export function renderSubscribePage(): string {
   }
   .col { max-width: 560px; margin: 0 auto; }
   .mast { display: flex; align-items: center; gap: 8px; margin-bottom: 32px; }
-  .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); }
-  .mast span { font-weight: 700; letter-spacing: -.2px; }
+  .dot { width:${WORDMARK_DOT_PX}px; height:${WORDMARK_DOT_PX}px; border-radius:${WORDMARK_DOT_PX / 2}px; background: var(--accent); }
+  .mast span { font-weight: 700; font-size: ${WORDMARK_PX}px; letter-spacing: -.2px; }
   .mast .w { color: var(--mint-ink); }
   h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 22px; }
   @media (max-width: 560px) { h1 { font-size: 28px; } body { padding-top: 28px; } }

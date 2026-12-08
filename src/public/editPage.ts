@@ -1,4 +1,5 @@
 import { escapeHtml } from "../lib/email";
+import { WORDMARK_PX, WORDMARK_DOT_PX } from "../lib/brand";
 import type { Watch } from "../lib/watches";
 
 /**
@@ -29,8 +30,8 @@ const SHELL = (title: string, body: string) => `<!DOCTYPE html>
          font-size:14px; }
   .col { max-width:480px; margin:0 auto; }
   .mast { display:flex; align-items:center; gap:8px; margin-bottom:28px; }
-  .dot { width:12px; height:12px; border-radius:6px; background:var(--accent); }
-  .mast span { font-weight:700; letter-spacing:-.2px; }
+  .dot { width:${WORDMARK_DOT_PX}px; height:${WORDMARK_DOT_PX}px; border-radius:${WORDMARK_DOT_PX / 2}px; background:var(--accent); }
+  .mast span { font-weight:700; font-size:${WORDMARK_PX}px; letter-spacing:-.2px; }
   .mast .w { color:var(--mint-ink); }
   .card { background:var(--surface); border:1px solid var(--rule); border-radius:18px;
           padding:24px 22px; }
