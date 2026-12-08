@@ -55,6 +55,12 @@ export interface AlertEmailFields {
   // nonstop with a two-stop return. Undefined means "we do not know" -- a
   // screening report has no itinerary at all -- and renders nothing rather
   // than claiming zero.
+  // Whole-journey elapsed time and the flights that make it up -- both come
+  // straight from SerpApi (total_duration, the leg list). Design E-B.
+  outboundTotalMinutes?: number;
+  outboundFlightNumbers?: string[];
+  returnTotalMinutes?: number;
+  returnFlightNumbers?: string[];
   outboundStops?: number;
   outboundLayovers?: { code: string; minutes: number }[];
   returnStops?: number;
@@ -192,6 +198,28 @@ const LONG_LAYOVER_MINUTES = 240;
  * Undefined stops is NOT zero stops. A calendar screening report has no
  * itinerary at all, and rendering "Nonstop" there would be an invention.
  */
+
+/**
+ * The detail line under the hairline: how long the whole thing takes, and
+ * which flights. Design E-B -- the existing lines are untouched and this sits
+ * below them, so a skimmer reading price and stops never has to look here.
+ *
+ * Elapsed time is written the way a timetable writes it: 8h35, never 515m and
+ * never 8h35m. formatLayoverMinutes already does exactly that, and reusing it
+ * keeps a layover and a journey reading alike.
+ */
+function renderDetail(totalMinutes?: number, flightNumbers?: string[]): string {
+  const parts = [
+    totalMinutes && totalMinutes > 0 ? `${formatLayoverMinutes(totalMinutes)} total` : "",
+    // Escaped individually, then joined: escaping the joined string would
+    // turn the separator's own & into &amp;.
+    (flightNumbers ?? []).length ? flightNumbers!.map(escapeHtml).join(" &middot; ") : "",
+  ].filter(Boolean);
+  // No early return for the empty case: mapping an empty list already gives
+  // the empty string, and hasDetailRow reads that as "no row".
+  return parts.map((line) => `<div>${line}</div>`).join("");
+}
+
 function renderStops(
   stops: number | undefined,
   layovers: { code: string; minutes: number }[] | undefined
@@ -245,6 +273,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
     ref,
     searchWindowTripDays,
     preview,
+    outboundTotalMinutes,
+    outboundFlightNumbers,
+    returnTotalMinutes,
+    returnFlightNumbers,
     outboundStops,
     outboundLayovers,
     returnStops,
@@ -304,6 +336,10 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
   const returnStops_ = renderStops(returnStops, returnLayovers);
 
   const hasStopsRow = Boolean(departStops.text || returnStops_.text);
+
+  const departDetail = renderDetail(outboundTotalMinutes, outboundFlightNumbers);
+  const returnDetail = renderDetail(returnTotalMinutes, returnFlightNumbers);
+  const hasDetailRow = Boolean(departDetail || returnDetail);
 
   const departLegTimes = renderLegTimes(origin, destination, departureTime, arrivalTime);
   const returnLegTimes = renderLegTimes(destination, origin, returnDepartureTime, returnArrivalTime);
@@ -500,8 +536,15 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
               ${
                 hasStopsRow
                   ? `<tr>
-          <td style="padding:0 16px 14px 0; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${departStops.colour}; vertical-align:top;">${departStops.text}</td>
-          ${hasReturn ? `<td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${returnStops_.colour}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_.text}</td>` : ""}
+          <td style="padding:0 16px ${hasDetailRow ? 10 : 14}px 0; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${departStops.colour}; vertical-align:top;">${departStops.text}</td>
+          ${hasReturn ? `<td style="padding:0 0 ${hasDetailRow ? 10 : 14}px 16px; font-family:${FONT}; font-size:12px; font-weight:bold; letter-spacing:0.3px; color:${returnStops_.colour}; vertical-align:top; border-left:1px solid ${C.rule};">${returnStops_.text}</td>` : ""}
+        </tr>`
+                  : ""
+              }${
+                hasDetailRow
+                  ? `<tr>
+          <td style="padding:0 16px 14px 0; font-family:${FONT}; font-size:11px; color:#9AA8B8; line-height:1.6; vertical-align:top; border-top:1px solid ${C.rule};"><div style="height:9px; line-height:9px;">&nbsp;</div>${departDetail}</td>
+          ${hasReturn ? `<td style="padding:0 0 14px 16px; font-family:${FONT}; font-size:11px; color:#9AA8B8; line-height:1.6; vertical-align:top; border-top:1px solid ${C.rule}; border-left:1px solid ${C.rule};"><div style="height:9px; line-height:9px;">&nbsp;</div>${returnDetail}</td>` : ""}
         </tr>`
                   : ""
               }
