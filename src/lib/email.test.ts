@@ -302,6 +302,60 @@ describe("renderAlertEmail", () => {
     });
   });
 
+  // Design E-B, chosen 2026-12-07. Two facts SerpApi has always returned and
+  // the email has never shown: whole-journey elapsed time, and the flight
+  // numbers. They sit below a hairline so a skimmer's eye never has to go
+  // there -- stop count and price stay the headline.
+  describe("duration and flight numbers", () => {
+    const base = {
+      jobLabel: "YVR to YYZ", origin: "YVR", destination: "YYZ",
+      dateOut: "2026-12-21", dateIn: "2027-01-08", price: 412, isDeal: true as const,
+      outboundStops: 1,
+      outboundLayovers: [{ code: "YYC", minutes: 80 }],
+      outboundTotalMinutes: 515,
+      outboundFlightNumbers: ["AC 210", "AC 557"],
+      returnStops: 0,
+      returnLayovers: [],
+      returnTotalMinutes: 255,
+      returnFlightNumbers: ["AC 123"],
+    };
+
+    it("says how long the whole journey takes", () => {
+      const { html } = renderAlertEmail(base);
+      expect(html).toContain("8h35 total");
+      expect(html).toContain("4h15 total");
+    });
+
+    // Stop count alone does not separate a 4h35 nonstop from a 12h30
+    // one-stop, which the captured fixture has on the same route and day.
+    it("is not the same thing as the stops line", () => {
+      const { html } = renderAlertEmail(base);
+      expect(html).toContain("1 stop");
+      expect(html).toContain("Nonstop");
+    });
+
+    it("lists the flights, in order", () => {
+      const { html } = renderAlertEmail(base);
+      expect(html).toContain("AC 210 &middot; AC 557");
+      expect(html).toContain("AC 123");
+    });
+
+    it("shows neither line when neither fact was returned", () => {
+      const { html } = renderAlertEmail({
+        ...base, outboundTotalMinutes: undefined, outboundFlightNumbers: undefined,
+        returnTotalMinutes: undefined, returnFlightNumbers: undefined,
+      });
+      expect(html).not.toContain("total");
+    });
+
+    // An hour and a half is "1h30", never "1h30m" and never "90m".
+    it("writes a duration the way a timetable does", () => {
+      const { html } = renderAlertEmail({ ...base, outboundTotalMinutes: 90 });
+      expect(html).toContain("1h30 total");
+      expect(html).not.toContain("90m total");
+    });
+  });
+
   // Months after subscribing, the footer of an old email is the only place a
   // recipient can still find out what is held about them.
   describe("the privacy link", () => {

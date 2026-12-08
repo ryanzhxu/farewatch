@@ -203,6 +203,11 @@ async function evaluateForWatch(
     outboundLayovers: cheapest.layovers,
     returnStops: hasReturnLegData ? finalOffer.stops : undefined,
     returnLayovers: hasReturnLegData ? finalOffer.layovers : undefined,
+    // Same source and the same per-leg rule as the stops above.
+    outboundTotalMinutes: cheapest.totalMinutes,
+    outboundFlightNumbers: cheapest.flightNumbers,
+    returnTotalMinutes: hasReturnLegData ? finalOffer.totalMinutes : undefined,
+    returnFlightNumbers: hasReturnLegData ? finalOffer.flightNumbers : undefined,
     screenedByCalendar,
   }, "client");
 }
