@@ -46,7 +46,7 @@ export async function searchSerpApiCalendar(query: CalendarQuery, apiKey: string
     url.searchParams.set("round_trip_days", String(query.tripLengthDays));
     url.searchParams.set("type", "1");
   }
-  url.searchParams.set("currency", "CAD");
+  url.searchParams.set("currency", query.currency ?? "CAD");
   url.searchParams.set("hl", "en");
   url.searchParams.set("api_key", apiKey);
 

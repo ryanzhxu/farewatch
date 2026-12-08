@@ -352,11 +352,14 @@ describe("what the form says after Request is pressed", () => {
     const rows = (await summaryRows())({
       origin: "YVR", destination: "YYZ", departStart: "2027-03-01",
       departEnd: "2027-05-29", tripType: "return", len: 14, flex: 3, cap: 900,
+      currency: "EUR",
     });
 
     expect(rows).toContainEqual(["Route", "YVR → YYZ"]);
     expect(rows).toContainEqual(["Trip", "14 nights, ± 3"]);
-    expect(rows).toContainEqual(["Tell me under", "$900 CAD"]);
+    // The code, not a symbol: four of the eight currencies share "$", so the
+    // panel has to say which one it read back.
+    expect(rows).toContainEqual(["Tell me under", "900 EUR"]);
   });
 
   it("says nothing about trip length on a one-way", async () => {

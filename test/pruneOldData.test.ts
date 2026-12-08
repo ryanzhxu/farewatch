@@ -49,7 +49,7 @@ describe("retention", () => {
 
     await pruneOldData(env);
 
-    expect(await getRollingMedian(env, "YVR", "YYZ")).toBe(500);
+    expect(await getRollingMedian(env, "YVR", "YYZ", "CAD")).toBe(500);
   });
 
   it("clears stale lockout rows but keeps a live one", async () => {

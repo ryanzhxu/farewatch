@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { toCurrency, isSupportedCurrency } from "../lib/currency";
 import { createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "../lib/requests";
 import { validateRequestInput } from "../admin/api";
 import { callerIp, recordAttempt, attemptsExceeded, retryAfterSeconds } from "../lib/authThrottle";
@@ -56,6 +57,12 @@ export async function handlePublicRequestSubmission(request: Request, env: Env):
   const problem = validateRequestInput(input);
   if (problem) return json({ error: problem }, 400);
 
+  // Only codes the form offers. Anything else and SerpApi would quote in a
+  // currency we never meant to support, into a median history nobody reads.
+  if (input!.currency !== undefined && !isSupportedCurrency(String(input!.currency))) {
+    return json({ error: "That currency is not one we can watch." }, 400);
+  }
+
   // Said in days, which is what the visitor chose. Never in checks or sweeps.
   if (windowTooWide(String(input!.departStart), String(input!.departEnd))) {
     return json({ error: `Please pick a departure window of up to ${MAX_PUBLIC_WINDOW_DAYS} days.` }, 400);
@@ -70,6 +77,7 @@ export async function handlePublicRequestSubmission(request: Request, env: Env):
     returnStart: String(input!.returnStart),
     returnEnd: String(input!.returnEnd),
     maxPriceCad: Number(input!.maxPriceCad),
+    currency: toCurrency(input!.currency),
     requireSaturdayArrival: false,
     medianThresholdPct: null,
     poolType: null,

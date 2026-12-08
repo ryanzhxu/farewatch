@@ -122,7 +122,7 @@ export function renderEditForm(
         <input type="number" name="tripLengthMax" min="1" value="${escapeHtml(flex)}"></label></div>
     </div>`}
 
-    <label>Tell me under (CAD)
+    <label>Tell me under (${escapeHtml(watch.currency)})
       <input type="number" name="maxPriceCad" min="1" value="${watch.maxPriceCad}"></label>
 
     <button type="submit">Save changes</button>

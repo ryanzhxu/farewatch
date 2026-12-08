@@ -302,6 +302,32 @@ describe("renderAlertEmail", () => {
     });
   });
 
+  // Nothing is converted anywhere: SerpApi quotes in the currency the watch
+  // asked for, so the email must name that one and not dollars.
+  describe("currency", () => {
+    const base = {
+      jobLabel: "YVR to CDG", origin: "YVR", destination: "CDG",
+      dateOut: "2027-05-10", dateIn: "2027-05-20", price: 640, isDeal: true as const,
+    };
+
+    it("names the currency the fare was quoted in", () => {
+      const { html } = renderAlertEmail({ ...base, currency: "EUR" });
+      expect(html).toContain("640");
+      expect(html).toContain("EUR");
+      expect(html).not.toContain("CAD");
+    });
+
+    it("still says dollars when nothing was stated", () => {
+      const { html } = renderAlertEmail(base);
+      expect(html).toContain("CAD");
+    });
+
+    it("says it in the status report too", () => {
+      const { html } = renderAlertEmail({ ...base, isDeal: false, currency: "EUR" });
+      expect(html).not.toContain("CAD");
+    });
+  });
+
   // Design E-B, chosen 2026-12-07. Two facts SerpApi has always returned and
   // the email has never shown: whole-journey elapsed time, and the flight
   // numbers. They sit below a hairline so a skimmer's eye never has to go

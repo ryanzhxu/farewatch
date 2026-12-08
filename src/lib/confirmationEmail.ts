@@ -1,6 +1,7 @@
 import { ALERTS } from "../config";
 import { escapeHtml, EMAIL_COLOURS as C, EMAIL_FONT as FONT } from "./email";
 import { cityForIata } from "./airportSearch";
+import { formatMoney, toCurrency } from "./currency";
 
 /**
  * The one email a subscriber gets before a fare ever drops.
@@ -23,6 +24,7 @@ export interface ConfirmationEmailFields {
   tripLengthMin?: number | null;
   tripLengthMax?: number | null;
   maxPriceCad: number;
+  currency?: string;
   unsubscribeUrl?: string;
   /** Both or neither: a link with no code, or a code with no page to type it
    *  into, each send someone to a dead end. */
@@ -72,7 +74,7 @@ function summaryRows(f: ConfirmationEmailFields): [string, string][] {
   if (f.tripType !== "one_way" && f.tripLengthMin != null && f.tripLengthMax != null) {
     rows.push(["Trip", tripLength(f.tripLengthMin, f.tripLengthMax)]);
   }
-  rows.push(["Tell me under", `$${f.maxPriceCad} CAD`]);
+  rows.push(["Tell me under", formatMoney(f.maxPriceCad, toCurrency(f.currency))]);
   return rows;
 }
 

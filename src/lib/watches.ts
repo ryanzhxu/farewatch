@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { DEFAULT_CURRENCY, toCurrency } from "./currency";
 import type { NormalizedWatch } from "../jobs/watchPool";
 import { resolveCountryCities, canonicalCountryName } from "./countries";
 
@@ -17,6 +18,8 @@ export interface WatchInput {
   returnStart: string;
   returnEnd: string;
   maxPriceCad: number;
+  /** The code SerpApi is asked to quote in. Defaults to CAD. */
+  currency?: string;
   recipientEmail?: string;
   bccEmail?: string;
   priorityWeight: number;
@@ -56,6 +59,7 @@ interface WatchRow {
   public_ref: string | null;
   client_ref: string | null;
   client_id: number | null;
+  currency: string | null;
 }
 
 export type Watch = NormalizedWatch & {
@@ -121,6 +125,7 @@ function normalizeRow(row: WatchRow): Watch {
     searchRef: row.public_ref,
     clientRef: row.client_ref,
     clientId: row.client_id ?? null,
+    currency: row.currency ?? DEFAULT_CURRENCY,
   };
 }
 
@@ -177,8 +182,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
   const now = new Date().toISOString();
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, trip_type, trip_length_min, trip_length_max, report_every_search, unsubscribe_token, client_id, public_ref, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, trip_type, trip_length_min, trip_length_max, report_every_search, unsubscribe_token, client_id, public_ref, currency, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -204,6 +209,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       crypto.randomUUID().replace(/-/g, ""),
       clientId,
       randomRef(),
+      toCurrency(input.currency),
       now,
       now
     )
@@ -214,7 +220,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
 export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, trip_type = ?, trip_length_min = ?, trip_length_max = ?, report_every_search = ?, client_id = ?, updated_at = ?
+    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, trip_type = ?, trip_length_min = ?, trip_length_max = ?, report_every_search = ?, client_id = ?, currency = COALESCE(?, currency), updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -238,6 +244,10 @@ export async function updateWatch(env: Env, id: string, input: WatchInput): Prom
       input.tripLengthMax ?? null,
       input.reportEverySearch ? 1 : 0,
       clientId,
+      // NULL keeps what is stored -- see the COALESCE above. The admin form
+      // does not send a currency, and resetting a EUR watch to dollars
+      // because its owner edited the price cap would be silent and wrong.
+      input.currency === undefined ? null : toCurrency(input.currency),
       new Date().toISOString(),
       id
     )

@@ -1,3 +1,5 @@
+import { SUPPORTED_CURRENCIES, DEFAULT_CURRENCY } from "../lib/currency";
+
 /**
  * Public subscribe page, Soft consumer theme (approved 2026-12-05).
  *
@@ -11,6 +13,10 @@
  * trip lengths, NOT dates: with calendar screening a departure window costs
  * one call regardless of width, up to the measured 180-day engine limit.
  */
+const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map(
+  (c) => `<option value="${c.code}"${c.code === DEFAULT_CURRENCY ? " selected" : ""}>${c.code}</option>`
+).join("");
+
 export function renderSubscribePage(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -140,6 +146,19 @@ export function renderSubscribePage(): string {
   .again { background: none; border: 0; padding: 0; font-family: inherit;
            font-size: 13px; font-weight: 700; color: var(--mint-ink); cursor: pointer; }
 
+  /* One control, two inputs: the border belongs to the wrapper so the pair
+     reads as a single field rather than two that happen to touch. */
+  .amount { display: flex; align-items: stretch; margin-top: 6px;
+            border: 1px solid var(--rule); border-radius: 12px; background: #fff;
+            overflow: hidden; }
+  .amount:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .amount input { border: 0; margin: 0; border-radius: 0; flex: 1; min-width: 0; }
+  .amount input:focus { outline: none; }
+  .amount select { border: 0; margin: 0; border-radius: 0; width: auto;
+                   border-left: 1px solid var(--rule); background: #fff;
+                   font-weight: 700; padding-right: 30px; }
+  .amount select:focus { outline: none; }
+
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
   .hint.bad { color: var(--warn); font-weight: 700; }
 
@@ -194,7 +213,13 @@ export function renderSubscribePage(): string {
       <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option><option value="4">± 4 nights</option><option value="5">± 5 nights</option><option value="6">± 6 nights</option><option value="7">± 7 nights</option></select></label></div>
     </div>
 
-    <label>Tell me under (CAD)<input type="number" id="cap" value="900"></label>
+    <!-- Design C-A: the currency is the amount's unit, inside the same
+         control, rather than a second field asking a second question. -->
+    <label>Tell me under
+      <span class="amount">
+        <input type="number" id="cap" value="900">
+        <select id="currency" aria-label="Currency">${CURRENCY_OPTIONS}</select>
+      </span></label>
 
     <p id="formMsg" style="display:none; margin:0 0 10px; padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.5;"></p>
     <button class="cta" id="cta" type="submit">Request this watch</button>
@@ -259,7 +284,7 @@ function summaryRows(s) {
     rows.push(["Trip", s.len + " night" + (s.len === 1 ? "" : "s") +
       (s.flex ? ", ± " + s.flex : "")]);
   }
-  rows.push(["Tell me under", "$" + s.cap + " CAD"]);
+  rows.push(["Tell me under", s.cap + " " + s.currency]);
   return rows;
 }
 
@@ -317,6 +342,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
         tripLengthMin: tripType === "one_way" ? null : Math.max(1, len - flex),
         tripLengthMax: tripType === "one_way" ? null : len + flex,
         maxPriceCad: Number(val("cap")),
+        currency: val("currency"),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -324,7 +350,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
     showConfirmation({
       origin: code("from"), destination: code("to"),
       departStart: val("d1"), departEnd: val("d2"),
-      tripType, len, flex, cap: Number(val("cap")),
+      tripType, len, flex, cap: Number(val("cap")), currency: val("currency"),
     });
   } catch {
     showFormMessage("Could not reach the server. Please try again.", false);

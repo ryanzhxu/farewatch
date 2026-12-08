@@ -10,6 +10,8 @@ export interface NormalizedWatch {
   returnStart: string;
   returnEnd: string;
   maxPriceCad: number;
+  /** What SerpApi is asked to quote in, and which median history applies. */
+  currency: string;
   requireSaturdayArrival: boolean;
   medianThresholdPct: number | null;
   poolType: "priority" | "regular" | null;

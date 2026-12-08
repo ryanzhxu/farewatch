@@ -17,6 +17,7 @@ function baseWatch(overrides: Partial<NormalizedWatch>): NormalizedWatch {
     returnStart: "2027-01-04",
     returnEnd: "2027-01-12",
     maxPriceCad: 500,
+    currency: "CAD",
     requireSaturdayArrival: false,
     medianThresholdPct: null,
     poolType: null,
@@ -385,6 +386,7 @@ describe("trip length bounds", () => {
     departStart: "2027-05-01", departEnd: "2027-05-31",
     returnStart: "2027-05-08", returnEnd: "2027-06-09",
     maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+    currency: "CAD",
     poolType: null, reportEverySearch: false,
     tripLengthMin: null, tripLengthMax: null, ...over,
   }) as never;
@@ -440,6 +442,7 @@ describe("one-way sweeps", () => {
     departStart: "2027-05-01", departEnd: "2027-07-29",
     returnStart: "2027-05-01", returnEnd: "2027-07-29",
     maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+    currency: "CAD",
     poolType: null, reportEverySearch: false,
     tripLengthMin: null, tripLengthMax: null, tripType: "one_way", ...over,
   }) as never;
@@ -476,6 +479,7 @@ describe("screening a one-way", () => {
     departStart: "2027-05-01", departEnd: "2027-05-31",
     returnStart: "2027-05-01", returnEnd: "2027-05-31",
     maxPriceCad: 900, requireSaturdayArrival: false, medianThresholdPct: null,
+    currency: "CAD",
     poolType: null, reportEverySearch: false,
     tripLengthMin: null, tripLengthMax: null, tripType: "one_way",
   } as never;
