@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { createTestEnv, type TestDb } from "./fakeD1";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { createTestEnv, stubNetwork, type TestDb } from "./fakeD1";
 import {
   createRequest, pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep,
   MAX_REQUEST_CALLS_PER_SWEEP, callsPerSweepFor,
@@ -23,6 +23,7 @@ beforeEach(() => {
   env = made.env as never;
   db = made.db;
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe("requests queue", () => {
   it("records an incoming request as pending and costing nothing yet", async () => {
@@ -319,5 +320,46 @@ describe("the public form cannot produce a request the server refuses", () => {
     const html = renderSubscribePage();
     expect(html).toContain('id="flex"');
     expect(html).toMatch(/<select[^>]*id="flex"/);
+  });
+});
+
+// Approval is the only moment a subscriber hears from us before a fare drops,
+// so it has to be the moment the email goes out -- not submission, which was
+// the other candidate and would have promised something not yet true.
+describe("the confirmation email", () => {
+  it("goes to the requester when their request is approved", async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(stubNetwork({ onResend: (b) => sent.push(b) }).fetchImpl));
+
+    const id = await createRequest(env, {
+      email: "priya@example.com", origin: "YVR", destinations: ["YYZ"],
+      departStart: "2027-03-01", departEnd: "2027-05-29",
+      returnStart: "2027-03-12", returnEnd: "2027-06-15",
+      maxPriceCad: 900, tripLengthMin: 11, tripLengthMax: 17,
+    });
+    await approveRequest(env, id);
+
+    expect(sent).toHaveLength(1);
+    const mail = sent[0] as { to: string; subject: string; html: string };
+    expect(mail.to).toBe("priya@example.com");
+    expect(mail.subject).toContain("Now watching");
+    expect(mail.html).toContain("Vancouver &rarr; Toronto");
+  });
+
+  // A watch that is live but whose owner was never told is worse than a
+  // failed send we can see in the logs and retry by hand.
+  it("still activates the watch when the send fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
+
+    const id = await createRequest(env, {
+      email: "unreachable@example.com", origin: "YVR", destinations: ["YYZ"],
+      departStart: "2027-03-01", departEnd: "2027-05-29",
+      returnStart: "2027-03-12", returnEnd: "2027-06-15",
+      maxPriceCad: 900, tripLengthMin: 11, tripLengthMax: 17,
+    });
+    await approveRequest(env, id);
+
+    const row = db.sqlite.prepare("SELECT active FROM watches").get() as { active: number };
+    expect(row.active).toBe(1);
   });
 });
