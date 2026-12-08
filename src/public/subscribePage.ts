@@ -119,6 +119,27 @@ export function renderSubscribePage(): string {
                              opacity .2s ease, margin-bottom .28s cubic-bezier(.4,0,.2,1); }
   .collapsible.off { max-height: 0; opacity: 0; margin-bottom: -14px; }
 
+  /* The form's own display:flex below is an author rule and outranks the
+     browser's [hidden] { display: none }, so without this the form stays on
+     screen with the confirmation sitting under it. */
+  [hidden] { display: none !important; }
+
+  /* The confirmation takes the form's place, so it wears the form's card. */
+  .card { background: var(--surface); border: 1px solid var(--rule);
+          border-radius: 18px; padding: 24px 22px; }
+  .tick { width: 40px; height: 40px; border-radius: 999px; background: var(--tint);
+          color: var(--tint-ink); font-size: 18px; font-weight: 700;
+          display: flex; align-items: center; justify-content: center; }
+  #confirm h2 { font-size: 22px; letter-spacing: -.4px; margin: 18px 0 8px; }
+  #confirm .said { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0 0 18px; }
+  .summary { background: var(--bg); border-radius: 12px; padding: 14px 16px;
+             margin: 0 0 18px; display: grid; grid-template-columns: auto 1fr;
+             gap: 10px 16px; font-size: 13px; }
+  .summary dt { color: var(--muted); }
+  .summary dd { margin: 0; font-weight: 700; }
+  .again { background: none; border: 0; padding: 0; font-family: inherit;
+           font-size: 13px; font-weight: 700; color: var(--mint-ink); cursor: pointer; }
+
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
   .hint.bad { color: var(--warn); font-weight: 700; }
 
@@ -178,6 +199,17 @@ export function renderSubscribePage(): string {
     <p id="formMsg" style="display:none; margin:0 0 10px; padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.5;"></p>
     <button class="cta" id="cta" type="submit">Request this watch</button>
   </form>
+
+  <!-- Takes the form's place on success. A reset form looks exactly like one
+       that never sent, which is the whole reason this exists. -->
+  <div class="card" id="confirm" hidden>
+    <div class="tick" aria-hidden="true">&#10003;</div>
+    <h2>Request received</h2>
+    <p class="said">You'll get an email once this search is approved.</p>
+    <dl class="summary" id="confirmSummary"></dl>
+    <button type="button" class="again" id="again">Request another search</button>
+  </div>
+
   <p class="fineprint">Your email is used to send you fares and nothing else.
     <a href="/privacy">What we keep</a>.</p>
 </div>
@@ -202,6 +234,58 @@ function showFormMessage(text, ok) {
   el.style.background = ok ? "#DFF3EC" : "#FBEEDC";
   el.style.color = ok ? "#097050" : "#9A5B00";
 }
+
+// Pure on purpose: the panel is worthless if it reads the search back wrongly,
+// and a function that only touches its argument can be lifted out and tested.
+function summaryRows(s) {
+  const fmt = (iso) => {
+    const d = new Date(iso + "T00:00:00Z");
+    return d.getUTCDate() + " " + ["Jan","Feb","Mar","Apr","May","Jun",
+      "Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()];
+  };
+  const year = (iso) => new Date(iso + "T00:00:00Z").getUTCFullYear();
+  // The year is said once when both ends share it, and twice when they do not.
+  const window = year(s.departStart) === year(s.departEnd)
+    ? fmt(s.departStart) + " – " + fmt(s.departEnd) + " " + year(s.departEnd)
+    : fmt(s.departStart) + " " + year(s.departStart) + " – " + fmt(s.departEnd) + " " + year(s.departEnd);
+
+  const rows = [
+    ["Route", s.origin + " → " + s.destination],
+    ["Depart", window],
+  ];
+  // A one-way has no length, so saying one would describe a trip they did not
+  // ask for -- the same rule the request body follows.
+  if (s.tripType !== "one_way") {
+    rows.push(["Trip", s.len + " night" + (s.len === 1 ? "" : "s") +
+      (s.flex ? ", ± " + s.flex : "")]);
+  }
+  rows.push(["Tell me under", "$" + s.cap + " CAD"]);
+  return rows;
+}
+
+function showConfirmation(state) {
+  const dl = document.getElementById("confirmSummary");
+  dl.textContent = "";
+  for (const [name, value] of summaryRows(state)) {
+    const dt = document.createElement("dt");
+    dt.textContent = name;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    dl.append(dt, dd);
+  }
+  document.getElementById("f").hidden = true;
+  document.getElementById("confirm").hidden = false;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// Back to a blank form rather than the one they just sent: a second search is
+// a new search, and leaving the old values in invites an accidental duplicate.
+document.getElementById("again").addEventListener("click", () => {
+  document.getElementById("f").reset();
+  document.getElementById("confirm").hidden = true;
+  document.getElementById("f").hidden = false;
+  update();
+});
 
 document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -237,8 +321,11 @@ document.getElementById("f").addEventListener("submit", async (e) => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { showFormMessage(data.error || "Something went wrong. Please try again.", false); return; }
-    showFormMessage("Thanks \u2014 your request is in the queue. You'll get an email either way.", true);
-    document.getElementById("f").reset();
+    showConfirmation({
+      origin: code("from"), destination: code("to"),
+      departStart: val("d1"), departEnd: val("d2"),
+      tripType, len, flex, cap: Number(val("cap")),
+    });
   } catch {
     showFormMessage("Could not reach the server. Please try again.", false);
   } finally {
