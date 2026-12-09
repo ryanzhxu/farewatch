@@ -25,7 +25,11 @@ export interface WeightedWatch {
  * sweeps when they want less. It simply no longer lets a watch reserve
  * capacity it has nothing to spend on.
  */
-export function allocateCallsPerTick(watches: WeightedWatch[], callsPerTick: number): Record<string, number> {
+export function allocateCallsPerTick(
+  watches: WeightedWatch[],
+  callsPerTick: number,
+  tickIndex = 0
+): Record<string, number> {
   if (watches.length === 0 || callsPerTick <= 0) return {};
 
   const need = watches.map((w) => ({
@@ -74,39 +78,70 @@ export function allocateCallsPerTick(watches: WeightedWatch[], callsPerTick: num
     }
   }
 
-  // Largest remainder, so the integers sum to exactly callsPerTick.
+  // Turning fractional shares into whole calls, without rounding the same
+  // watch down every time.
   //
-  // A floor comes first. Largest-remainder rounding is stable, so the watch
-  // with the smallest need loses the remainder EVERY tick and is allocated
-  // zero forever -- in production that was a 3-call watch sitting at 0/day
-  // while a 16-call one took 14. "Slower" is an acceptable consequence of an
-  // over-subscribed budget; "never runs" is not, because the owner cannot
-  // tell it apart from a watch that is running and finding nothing.
+  // Plain largest-remainder rounding is stable: the watch with the smallest
+  // share loses the remainder on every tick of every day. Measured
+  // 2026-12-08, that gave eight equal watches 1/1/1/1/1/1/0/0 -- the same two
+  // zeros forever, while the admin page showed all eight active. The fix is
+  // not cleverer arithmetic but a tie-break that moves: see `rotation` below.
   //
-  // Only applies when there is a call for every watch that still wants one.
-  // Below that, the floor would have to invent budget, so weight decides who
-  // waits -- which is the correct answer when something genuinely must.
-  const wanting = need.filter((n) => n.need > 0);
-  const floorEach = wanting.length > 0 && callsPerTick >= wanting.length ? 1 : 0;
-  if (floorEach > 0) {
-    const spare = callsPerTick - wanting.length;
-    for (const n of wanting) {
-      // Keep the proportional shape for the part above the floor.
-      exact[n.id] = 1 + (spare > 0 ? ((exact[n.id] ?? 0) / callsPerTick) * spare : 0);
-    }
-  }
-
+  // The base is a plain floor. What moves is the ORDER in which the leftover
+  // calls are handed out: see `residual`, which measures how much of a whole
+  // call each watch has accumulated since midnight rather than within this
+  // tick. A watch owed 0.43 a tick is owed 3.0 by the seventh and overtakes
+  // watches that have just been paid, so the small ones surface on their own
+  // instead of being permanently outranked.
   const allocation: Record<string, number> = {};
   let allocated = 0;
   for (const n of need) {
     allocation[n.id] = Math.floor(exact[n.id]);
     allocated += allocation[n.id];
   }
-  const leftovers = need
-    .map((n, i) => ({ id: n.id, frac: exact[n.id] - Math.floor(exact[n.id]), weight: n.weight, i }))
-    .sort((a, b) => b.frac - a.frac || b.weight - a.weight || a.i - b.i);
-  for (let i = 0; i < callsPerTick - allocated && i < leftovers.length; i++) {
-    allocation[leftovers[i].id] += 1;
+
+  // Cumulative, not per-tick: the fraction of a call this watch has built up
+  // across the day so far. Replacing this with the within-tick fraction makes
+  // the ordering constant again and the smallest watch stops being served --
+  // caught by "serves the smallest watch on the real schedule".
+  const owed = (n: { id: string }, ticks: number) => exact[n.id] * ticks;
+  const residual = (n: { id: string }) =>
+    owed(n, tickIndex + 1) - Math.floor(owed(n, tickIndex + 1));
+  // The last tie-break rotates with the tick. Without it, watches with
+  // identical shares -- the ordinary case when nobody's slider has been
+  // touched -- settle in array order every single time, and the ones at the
+  // end of the list are the ones that always give the call back.
+  // Strides by the size of a tick, not by one. Advancing a single place per
+  // tick only walks seven positions of the day, so with twelve watches the
+  // back half of the list was reached far less often than the front and the
+  // day came out triangular -- 1/2/3/4/5/6/6/5/4/3/2/1 for watches that
+  // should each have had three or four.
+  // A stride that divides the list exactly lands on the same place every
+  // tick -- six calls across six watches never rotated at all, which left one
+  // of five equally-weighted watches on a single call for the day. Falling
+  // back to one guarantees the walk actually moves.
+  const stride = Math.max(1, Math.round(callsPerTick));
+  const step = need.length > 0 && stride % need.length === 0 ? 1 : stride;
+  const rotation = need.length > 0
+    ? (((tickIndex * step) % need.length) + need.length) % need.length
+    : 0;
+  const turn = (id: string) =>
+    (need.findIndex((n) => n.id === id) - rotation + need.length) % need.length;
+  const byResidual = [...need].sort(
+    (a, b) => residual(b) - residual(a) || b.weight - a.weight || turn(a.id) - turn(b.id)
+  );
+
+  for (let i = 0; allocated < callsPerTick && i < byResidual.length; i++) {
+    const n = byResidual[i];
+    allocation[n.id] += 1;
+    allocated += 1;
   }
+  for (let i = byResidual.length - 1; allocated > callsPerTick && i >= 0; i--) {
+    const n = byResidual[i];
+    if (allocation[n.id] <= 0) continue;
+    allocation[n.id] -= 1;
+    allocated -= 1;
+  }
+
   return allocation;
 }
