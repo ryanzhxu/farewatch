@@ -55,8 +55,31 @@ export const CALENDAR_SCREENING_ENABLED = true;
 // so the margin is doing real work.
 export const CALLS_PER_ACCOUNT_PER_DAY = 7;
 export const SERPAPI_ACCOUNT_COUNT = 6;
-// Scheduled cron fires per day -- see triggers.crons in wrangler.jsonc.
-export const TICKS_PER_DAY = 7;
+/**
+ * The hours the cron fires, UTC. MUST match triggers.crons in wrangler.jsonc.
+ *
+ * Listed rather than counted because the allocator needs to know WHICH tick of
+ * the day this is, not just how many there are: it carries each watch's
+ * fractional share forward, and that only works against a consecutive ordinal.
+ * Handing it the clock hour instead made the carry jump by three or four and
+ * quietly starved the smallest watch.
+ */
+export const CRON_HOURS = [0, 3, 7, 10, 14, 17, 21];
+
+/** Scheduled cron fires per day -- see triggers.crons in wrangler.jsonc. */
+export const TICKS_PER_DAY = CRON_HOURS.length;
+
+/**
+ * Which tick of the day an hour belongs to, 0-based.
+ *
+ * A manual run at an off-schedule hour counts as the most recent tick rather
+ * than no tick at all, so /run endpoints never get an out-of-range index.
+ */
+export function tickIndexForHour(hour: number): number {
+  let index = 0;
+  for (let i = 0; i < CRON_HOURS.length; i++) if (hour >= CRON_HOURS[i]) index = i;
+  return index;
+}
 // 42 calls/day spread across the existing 7 cron fires/day, split across
 // active `watches` rows by weight -- see src/jobs/watchRunner.ts.
 export const CALLS_PER_TICK = (CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT) / TICKS_PER_DAY;

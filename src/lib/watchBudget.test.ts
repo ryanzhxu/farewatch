@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { TICKS_PER_DAY, CRON_HOURS, tickIndexForHour } from "../config";
 import { allocateCallsPerTick } from "./watchBudget";
 
 // poolSize is how many SerpApi calls ONE full sweep of that watch costs.
@@ -53,13 +54,29 @@ describe("allocateCallsPerTick", () => {
   // the small one ZERO -- not "slower", but never. A watch that never runs is
   // worse than every watch running late, because the owner cannot tell it
   // apart from a watch that is running and finding nothing.
-  it("never starves a watch that still has need, when there is a call for each", () => {
-    const a = allocateCallsPerTick([w("ruther", 1, 16), w("shlok", 3, 7), w("fun", 1, 3)], 3);
+  // Rewritten 2026-12-08. This used to demand that every watch be served on
+  // every TICK, which was enforced by a floor that overwrote the weighted
+  // result with "one each plus a share of what is left" -- so at six watches
+  // on a six-call tick there was nothing left and weight did nothing at all.
+  //
+  // The guarantee that actually matters is the one the old comment gave as
+  // its reason: the owner must never be unable to tell a watch that is
+  // running from one that is silently skipped. A day is the unit for that,
+  // not a tick, and the rotating tie-break provides it without flattening
+  // anything.
+  it("never starves a watch that still has need, across a day", () => {
+    const watches = [w("ruther", 1, 16), w("shlok", 3, 7), w("fun", 1, 3)];
+    const total_: Record<string, number> = { ruther: 0, shlok: 0, fun: 0 };
 
-    expect(a.ruther).toBeGreaterThan(0);
-    expect(a.shlok).toBeGreaterThan(0);
-    expect(a.fun).toBeGreaterThan(0);
-    expect(total(a)).toBe(3);
+    for (let tick = 0; tick < TICKS_PER_DAY; tick++) {
+      const a = allocateCallsPerTick(watches, 3, tick);
+      expect(total(a)).toBe(3);
+      for (const [id, n] of Object.entries(a)) total_[id] += n;
+    }
+
+    expect(total_.ruther).toBeGreaterThan(0);
+    expect(total_.shlok).toBeGreaterThan(0);
+    expect(total_.fun).toBeGreaterThan(0);
   });
 
   it("still gives the heavier watch more once everyone has one", () => {
@@ -101,5 +118,147 @@ describe("allocateCallsPerTick", () => {
     // only means "last in line".
     const a = allocateCallsPerTick([w("a", 0, 21), w("b", 0, 21)], 3);
     expect(total(a)).toBe(3);
+  });
+});
+
+/**
+ * Measured 2026-12-08, before this existed: eight watches of equal weight on a
+ * six-call tick produced 1/1/1/1/1/1/0/0 -- and the SAME two zeros on every
+ * tick, because largest-remainder rounding is stable. Two subscribers would
+ * have been permanently unsearched while the admin page showed them active.
+ *
+ * The per-tick floor that was meant to prevent this only applies while there
+ * is a call for every watch, so it switched itself off at exactly the point
+ * the problem starts.
+ */
+describe("sharing a day between more watches than a tick has calls", () => {
+  const many = (n: number, weight = 1, poolSize = 16) =>
+    Array.from({ length: n }, (_, i) => ({ id: `w${i}`, weight, poolSize }));
+
+  const overADay = (watches: ReturnType<typeof many>, callsPerTick: number) => {
+    const total: Record<string, number> = {};
+    for (const w of watches) total[w.id] = 0;
+    for (let tick = 0; tick < TICKS_PER_DAY; tick++) {
+      const a = allocateCallsPerTick(watches, callsPerTick, tick);
+      for (const [id, n] of Object.entries(a)) total[id] += n;
+    }
+    return total;
+  };
+
+  it("searches every watch at least once a day", () => {
+    const got = overADay(many(8), 6);
+    expect(Object.values(got).every((n) => n > 0)).toBe(true);
+  });
+
+  it("does not hand the same watches zero on every tick", () => {
+    const watches = many(8);
+    const first = allocateCallsPerTick(watches, 6, 0);
+    const later = allocateCallsPerTick(watches, 6, 3);
+
+    const zerosAt = (a: Record<string, number>) =>
+      Object.entries(a).filter(([, n]) => n === 0).map(([id]) => id).sort().join(",");
+    expect(zerosAt(first)).not.toBe(zerosAt(later));
+  });
+
+  it("still spends exactly the tick's budget", () => {
+    for (let tick = 0; tick < TICKS_PER_DAY; tick++) {
+      const a = allocateCallsPerTick(many(8), 6, tick);
+      expect(Object.values(a).reduce((s, n) => s + n, 0)).toBe(6);
+    }
+  });
+
+  it("gives the same answer twice for the same tick", () => {
+    const watches = many(8);
+    expect(allocateCallsPerTick(watches, 6, 2)).toEqual(allocateCallsPerTick(watches, 6, 2));
+  });
+
+  // Weight is the whole point of a slider: turning one up has to visibly move
+  // calls away from the others over a day.
+  it("lets weight decide who gets more across the day", () => {
+    const even = overADay(many(8), 6);
+    const tilted = overADay(
+      many(8).map((w, i) => (i === 0 ? { ...w, weight: 6 } : w)), 6);
+
+    expect(tilted.w0).toBeGreaterThan(even.w0);
+    expect(tilted.w7).toBeLessThanOrEqual(even.w7);
+    // and still never starves the one that lost
+    expect(tilted.w7).toBeGreaterThan(0);
+  });
+
+  it("never gives a watch more than it can spend in a day", () => {
+    const got = overADay(many(4, 1, 7), 6);
+    for (const n of Object.values(got)) expect(n).toBeLessThanOrEqual(7 * 2);
+  });
+});
+
+// The allocator carries fractional shares forward between ticks, so it needs
+// a consecutive ordinal. The runner originally handed it the clock hour --
+// 0, 3, 7, 10 -- and the gaps skipped the credit the smallest watch was
+// accumulating, which the tests missed because they counted 0..6 themselves.
+describe("which tick of the day it is", () => {
+  it("numbers the cron hours consecutively", () => {
+    expect(CRON_HOURS.map(tickIndexForHour)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it("counts an off-schedule run as the tick it follows", () => {
+    expect(tickIndexForHour(5)).toBe(1);   // after 03:00, before 07:00
+    expect(tickIndexForHour(23)).toBe(6);  // after the last fire
+  });
+
+  it("serves the smallest watch on the real schedule, not just on 0..6", () => {
+    const watches = [w("ruther", 1, 16), w("shlok", 3, 7), w("fun", 1, 3)];
+    const total_: Record<string, number> = { ruther: 0, shlok: 0, fun: 0 };
+
+    for (const hour of CRON_HOURS) {
+      const a = allocateCallsPerTick(watches, 3, tickIndexForHour(hour));
+      for (const [id, n] of Object.entries(a)) total_[id] += n;
+    }
+
+    expect(total_.fun).toBeGreaterThan(0);
+  });
+});
+
+// Equal sliders must mean equal service. The rotation is what delivers this,
+// and it is easy to break: a stride that divides the watch count exactly
+// lands on the same watches every tick, which produced 1/2/3/4/5/6/6/5/4/3/2/1
+// across twelve identical watches before the stride was guarded.
+describe("watches nobody has touched the slider on", () => {
+  const overADay = (n: number) => {
+    const watches = Array.from({ length: n }, (_, i) => w(`w${i}`, 1, 16));
+    const total_: Record<string, number> = {};
+    for (const x of watches) total_[x.id] = 0;
+    for (const hour of CRON_HOURS) {
+      const a = allocateCallsPerTick(watches, 6, tickIndexForHour(hour));
+      for (const [id, got] of Object.entries(a)) total_[id] += got;
+    }
+    return Object.values(total_);
+  };
+
+  for (const n of [4, 6, 8, 12, 20]) {
+    it(`splits the day evenly between ${n} of them`, () => {
+      const got = overADay(n);
+      expect(Math.max(...got) - Math.min(...got)).toBeLessThanOrEqual(1);
+      expect(got.reduce((s, x) => s + x, 0)).toBe(6 * CRON_HOURS.length);
+    });
+  }
+});
+
+// One slider pushed up must not quietly flatten the rest against each other.
+// A stride that divides the watch count exactly stops the rotation moving,
+// and five equally-weighted watches beside one heavy one came out 7/7/7/6/1.
+describe("one slider up, the rest untouched", () => {
+  it("leaves the untouched watches sharing what is left evenly", () => {
+    const watches = [w("heavy", 6, 16), ...Array.from({ length: 5 }, (_, i) => w(`w${i}`, 1, 16))];
+    const total_: Record<string, number> = {};
+    for (const x of watches) total_[x.id] = 0;
+    for (const hour of CRON_HOURS) {
+      const a = allocateCallsPerTick(watches, 6, tickIndexForHour(hour));
+      for (const [id, got] of Object.entries(a)) total_[id] += got;
+    }
+
+    const rest = Object.entries(total_).filter(([id]) => id !== "heavy").map(([, n]) => n);
+    expect(total_.heavy).toBeGreaterThan(Math.max(...rest));
+    expect(Math.min(...rest)).toBeGreaterThan(2);
+    expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(3);
   });
 });

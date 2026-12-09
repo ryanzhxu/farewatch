@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import type { FlightOffer, PriceInsights } from "../types";
 import { ensurePasscodeForClient } from "../lib/editAccess";
+import { tickIndexForHour } from "../config";
 import { ALERTS, ownerEmail, CALLS_PER_TICK, CALENDAR_SCREENING_ENABLED } from "../config";
 import {
   sweepStrategy,
@@ -377,7 +378,14 @@ export async function runWatchesTick(env: Env): Promise<void> {
     weight: w.priorityWeight,
     poolSize: sweepCallCost(w, CALENDAR_SCREENING_ENABLED, cheapPoolSize),
   }));
-  const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
+  // Which of the day's ticks this is, as an ORDINAL (0..6) rather than the
+  // clock hour. The allocator carries fractional shares forward tick by tick,
+  // so a gap of three or four between indices skips the credit a small watch
+  // was accumulating -- measured as the 3-call watch getting nothing all day.
+  // Derived rather than stored: a counter would drift the moment a tick was
+  // missed.
+  const tickIndex = tickIndexForHour(new Date().getUTCHours());
+  const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK, tickIndex);
 
   // Phase 1 -- spend the tick's calls, never twice on the same search.
   const searched = new Map<string, TickSearch>();
