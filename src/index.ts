@@ -10,6 +10,7 @@ import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInval
 import { renderSubscribePage } from "./public/subscribePage";
 import { renderPrivacyPage } from "./public/privacyPage";
 import { handleEditRoute } from "./public/edit";
+import { handlePwaAsset } from "./admin/pwa";
 import { searchAirports } from "./lib/airportSearch";
 
 // The admin surface lives on its own hostname; farewatch.ryanxu.dev is the
@@ -144,6 +145,16 @@ export default {
       }
       return new Response(`sent ${chosen.length}: ${chosen.map((c) => c.label).join(", ")}`);
     }
+    // Home-screen install assets. Matched before BOTH the public-host block
+    // and the admin gate: the manifest and icons must answer without a
+    // password, or iOS silently installs a screenshot and the site name
+    // instead of the app. Admin hosts only -- the public site is a page
+    // people visit once, not an app they install.
+    if (ADMIN_HOSTS.includes(url.hostname)) {
+      const asset = handlePwaAsset(url.pathname);
+      if (asset) return asset;
+    }
+
     // On the admin hostname every path is implicitly under /admin (the domain
     // IS the admin surface) -- normalise so "/" means the page and
     // "/api/watches" means "/admin/api/watches", reusing the same
