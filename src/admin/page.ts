@@ -81,6 +81,7 @@ export function renderAdminPage(): string {
   .budget-label { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: var(--mint-ink); }
   .budget-value { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--mint-ink); }
   .budget-note { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .budget-value.pending { color: var(--muted); font-weight: 400; }
   input.weight { -webkit-appearance: none; appearance: none; width: 100%;
                  height: 6px; border-radius: 3px; background: var(--rule);
                  margin: 10px 0 4px; cursor: pointer; }
@@ -125,6 +126,10 @@ export function renderAdminPage(): string {
   @media (max-width: 560px) {
     #overlay { align-items: flex-end; padding: 0; }
     #sheet { border-radius: 18px 18px 0 0; max-height: 92vh; width: 100%; }
+    /* Paired fields stack, as the public form's have always done. Side by
+       side, a date input and its calendar button get about 160px on a phone
+       and the placeholder alone fills it. */
+    .row { flex-direction: column; gap: 12px; }
   }
   #sheet h3 { margin: 0 0 16px; font-size: 19px; letter-spacing: -.3px; }
   label { display: block; margin-top: 12px; font-size: 12px; font-weight: 700; }
@@ -171,6 +176,13 @@ export function renderAdminPage(): string {
 
   .cityRow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .cityRow .ac { flex: 1; }
+  /* After the two rules above, not before: same specificity, so an override
+     placed earlier in the sheet loses and the picker stayed squeezed into a
+     third of the row next to "nearby" and "remove". */
+  @media (max-width: 560px) {
+    .cityRow { flex-wrap: wrap; }
+    .cityRow .ac { flex: 1 1 100%; }
+  }
   .hint { color: var(--muted); font-size: 11px; margin-top: 5px; }
   .actions-row { display: flex; gap: 10px; margin-top: 20px; }
   .actions-row button { flex: 1; padding: 11px; font-size: 13px; }
@@ -500,7 +512,8 @@ function budgetBlock(id) {
         </div>
         <input type="range" min="1" max="\${MAX_WEIGHT}" value="\${b.weight}"
                data-id="\${id}" class="weight"
-               onclick="stop(event)" oninput="stop(event)"
+               onclick="stop(event)"
+               oninput="stop(event); previewWeight(this)"
                onchange="stop(event); setWeight('\${id}', this.value)">
         <div class="budget-note">wants \${b.wantsPerDay}/day · \${refresh}</div>
       </div>\`;
@@ -512,6 +525,17 @@ function renderDayBar(rows) {
   document.getElementById("dayCount").textContent = used + " of " + total + " allocated";
   document.getElementById("dayFill").style.width =
     Math.min(100, Math.round((used / total) * 100)) + "%";
+}
+
+// What a slider can honestly show mid-drag. The figure beside it is the
+// allocator's answer for the whole fleet, and that cannot be computed here --
+// moving this slider changes every other card too. So the number steps aside
+// while the thumb is down rather than displaying a stale value as if it were
+// current.
+function previewWeight(input) {
+  const value = input.closest(".budget").querySelector(".budget-value");
+  value.textContent = "priority " + input.value;
+  value.classList.add("pending");
 }
 
 async function setWeight(id, weight) {

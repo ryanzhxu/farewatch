@@ -32,17 +32,26 @@ export function allocateCallsPerTick(
 ): Record<string, number> {
   if (watches.length === 0 || callsPerTick <= 0) return {};
 
+  // Everything below works in CALLS PER DAY, not per tick.
+  //
+  // It used to divide by TICKS_PER_DAY here and allocate a single tick. Six
+  // calls shared between three watches is two each: there is no room in one
+  // tick to express "this search gets six times what that one does", so the
+  // admin slider moved and nothing changed. A day's 42 calls can hold that
+  // ratio; a tick's six cannot. The day is split proportionally first, and
+  // the tick takes its slice at the bottom.
+  const dailyBudget = callsPerTick * TICKS_PER_DAY;
   const need = watches.map((w) => ({
     id: w.id,
     weight: Math.max(0, w.weight),
-    need: Math.max(0, w.poolSize) / TICKS_PER_DAY,
+    need: Math.max(0, w.poolSize),
   }));
   if (need.every((n) => n.need <= 0)) return {};
 
   const exact: Record<string, number> = {};
   for (const n of need) exact[n.id] = 0;
 
-  let remaining = callsPerTick;
+  let remaining = dailyBudget;
   let open = need.filter((n) => n.need > 0);
 
   // Water-filling. Bounded by the number of watches: each pass either spends
@@ -93,10 +102,16 @@ export function allocateCallsPerTick(
   // tick. A watch owed 0.43 a tick is owed 3.0 by the seventh and overtakes
   // watches that have just been paid, so the small ones surface on their own
   // instead of being permanently outranked.
+  // `exact` is now a whole day's calls. A tick takes the slice between where
+  // the running total stood at the last tick and where it stands at this one,
+  // which keeps the day's proportions whatever the rounding does to any
+  // single tick.
+  const share = (n: { id: string }, ticks: number) => (exact[n.id] * ticks) / TICKS_PER_DAY;
+
   const allocation: Record<string, number> = {};
   let allocated = 0;
   for (const n of need) {
-    allocation[n.id] = Math.floor(exact[n.id]);
+    allocation[n.id] = Math.max(0, Math.floor(share(n, tickIndex + 1)) - Math.floor(share(n, tickIndex)));
     allocated += allocation[n.id];
   }
 
@@ -104,9 +119,8 @@ export function allocateCallsPerTick(
   // across the day so far. Replacing this with the within-tick fraction makes
   // the ordering constant again and the smallest watch stops being served --
   // caught by "serves the smallest watch on the real schedule".
-  const owed = (n: { id: string }, ticks: number) => exact[n.id] * ticks;
   const residual = (n: { id: string }) =>
-    owed(n, tickIndex + 1) - Math.floor(owed(n, tickIndex + 1));
+    share(n, tickIndex + 1) - Math.floor(share(n, tickIndex + 1));
   // The last tie-break rotates with the tick. Without it, watches with
   // identical shares -- the ordinary case when nobody's slider has been
   // touched -- settle in array order every single time, and the ones at the

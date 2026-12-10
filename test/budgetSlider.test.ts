@@ -142,3 +142,43 @@ describe("the card", () => {
     expect(html).toContain("TODAY'S SEARCHES");
   });
 });
+
+// Reported 2026-12-09: the number beside a slider did not move while
+// dragging, and moving one card's slider left the others untouched.
+describe("the slider responds", () => {
+  const page = async () => {
+    const res = await worker.fetch(
+      new Request(`${ADMIN}/`, { headers: auth }), env as never);
+    return res.text();
+  };
+
+  it("updates its own figure while the thumb is moving", async () => {
+    const html = await page();
+    // oninput, not just onchange: onchange alone fires on release, so the
+    // number sits still for the whole drag.
+    expect(html).toMatch(/oninput="[^"]*previewWeight/);
+  });
+
+  it("redraws every card after a change, not just the one touched", async () => {
+    const html = await page();
+    const js = html.slice(html.indexOf("<script>"), html.lastIndexOf("</script>"));
+    const fn = js.slice(js.indexOf("async function setWeight"));
+    expect(fn.slice(0, 600)).toContain("loadWatches()");
+  });
+
+  // The admin form's rows stayed side by side at every width, unlike the
+  // public form's, so four date fields were squeezed into two columns on a
+  // phone.
+  it("stacks the form's paired fields on a narrow screen", async () => {
+    const html = await page();
+    const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"))
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    const narrow = css.slice(css.indexOf("@media (max-width: 560px)"));
+    expect(narrow).toMatch(/\.row\s*\{[^}]*flex-direction:\s*column/);
+
+    // The city-picker override has to come AFTER the base .cityRow rules or
+    // it loses on source order -- the first version of this fix did nothing
+    // for exactly that reason, and the CSS still read correctly.
+    expect(css.lastIndexOf("flex: 1 1 100%")).toBeGreaterThan(css.indexOf(".cityRow .ac { flex: 1; }"));
+  });
+});
