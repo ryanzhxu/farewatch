@@ -32,7 +32,7 @@ import { recordAuthFailure, isLockedOut, clearAuthFailures, callerIp, retryAfter
 import { handlePublicRequestSubmission } from "./public/submit";
 import { handleAdminApi } from "./admin/api";
 import { renderAdminPage } from "./admin/page";
-import { pruneOldData } from "./jobs/pruneOldData";
+import { pruneOldData, expirePastWatches } from "./jobs/pruneOldData";
 
 const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", ...extra } });
@@ -53,6 +53,11 @@ export default {
           // failing prune can never cost a tick of fare checking.
           if (new Date().getUTCHours() === 0) {
             try {
+              // Before the prune, and in the same guarded block: a watch whose
+              // dates have passed should stop spending the budget on the very
+              // next sweep, not whenever someone notices.
+              const expired = await expirePastWatches(env);
+              if (expired > 0) console.log("expired watches", expired);
               const pruned = await pruneOldData(env);
               if (pruned.priceChecks > 0) console.log("pruned", JSON.stringify(pruned));
             } catch (err: unknown) {
