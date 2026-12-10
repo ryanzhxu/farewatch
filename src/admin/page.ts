@@ -578,6 +578,10 @@ function budgetBlock(id) {
   const refresh = !days ? "never refreshes"
     : days <= 1.05 ? "full refresh daily"
     : "full refresh every " + days.toFixed(1) + " days";
+  // A ceiling is a decision, not a squeeze, and the note has to say which.
+  const capped = b.maxCallsPerDay != null
+    ? " · capped at " + b.maxCallsPerDay + "/day"
+    : "";
   return \`
       <div class="budget">
         <div class="budget-top">
@@ -589,7 +593,7 @@ function budgetBlock(id) {
                onclick="stop(event)"
                oninput="stop(event); stageWeight('\${id}', this)"
                onchange="stop(event)">
-        <div class="budget-note">wants \${b.wantsPerDay}/day · \${refresh}</div>
+        <div class="budget-note">wants \${b.wantsPerDay}/day · \${refresh}\${capped}</div>
       </div>\`;
 }
 

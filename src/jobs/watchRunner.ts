@@ -376,6 +376,7 @@ export async function runWatchesTick(env: Env): Promise<void> {
   const weighted: WeightedWatch[] = watches.map((w) => ({
     id: w.id,
     weight: w.priorityWeight,
+    maxPerDay: w.maxCallsPerDay,
     poolSize: sweepCallCost(w, CALENDAR_SCREENING_ENABLED, cheapPoolSize),
   }));
   // Which of the day's ticks this is, as an ORDINAL (0..6) rather than the

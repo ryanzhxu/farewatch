@@ -22,7 +22,8 @@ const split = async () => {
     new Request(`${ADMIN}/admin/api/watches`, { headers: auth }), env as never);
   return (await res.json()) as {
     budgetSplit: { id: string; weight: number; callsPerDay: number;
-                   wantsPerDay: number; daysPerSweep: number | null }[];
+                   wantsPerDay: number; daysPerSweep: number | null;
+                   maxCallsPerDay: number | null }[];
   };
 };
 
@@ -332,5 +333,25 @@ describe("the save bar", () => {
     const html = await page();
     expect(html).toContain("Apply these changes?");
     expect(html).toMatch(/\/day/);
+  });
+});
+
+// A ceiling is a different statement from a priority, and the card has to
+// carry it or the numbers look arbitrary: a watch wanting 16 and getting 1
+// is a decision, not a squeeze.
+describe("a per-watch ceiling", () => {
+  it("is reported beside what the watch wants and gets", async () => {
+    const id = insertWatch(db, { id: "w-a" });
+    db.sqlite.prepare("UPDATE watches SET max_calls_per_day = 1 WHERE id = ?").run(id);
+
+    const [row] = (await split()).budgetSplit;
+    expect(row.maxCallsPerDay).toBe(1);
+    expect(row.callsPerDay).toBe(1);
+  });
+
+  it("is absent when nobody set one", async () => {
+    insertWatch(db, { id: "w-a" });
+    const [row] = (await split()).budgetSplit;
+    expect(row.maxCallsPerDay).toBeNull();
   });
 });

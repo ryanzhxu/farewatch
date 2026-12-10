@@ -337,3 +337,59 @@ describe("a slider that actually moves calls", () => {
     expect(got.shlok).toBeLessThanOrEqual(LIVE.shlok * 2);
   });
 });
+
+/**
+ * A ceiling, asked for on 2026-12-09: "lower ruther's to 1 call per day".
+ *
+ * Weight could not express it. Weight is relative, and the allocator hands a
+ * watch whatever the others cannot absorb -- with everyone else capped at one
+ * full sweep a day, ruther still collected 13 at the lowest setting. A number
+ * of calls a day is an absolute statement and needs an absolute control.
+ */
+describe("a hard ceiling on one watch", () => {
+  const LIVE = [w("ruther", 1, 16), w("shlok", 1, 7), w("fun", 5, 3), w("china", 6, 12)];
+
+  const day = (watches: typeof LIVE) => {
+    const total: Record<string, number> = {};
+    for (const x of watches) total[x.id] = 0;
+    for (const hour of CRON_HOURS) {
+      const a = allocateCallsPerTick(watches, 6, tickIndexForHour(hour));
+      for (const [id, n] of Object.entries(a)) total[id] += n;
+    }
+    return total;
+  };
+
+  it("holds a watch to the number of calls it was given", () => {
+    const capped = day(LIVE.map((x) => (x.id === "ruther" ? { ...x, maxPerDay: 1 } : x)));
+    expect(capped.ruther).toBe(1);
+  });
+
+  it("holds two of them at once", () => {
+    const capped = day(LIVE.map((x) =>
+      x.id === "ruther" ? { ...x, maxPerDay: 1 } : x.id === "shlok" ? { ...x, maxPerDay: 3 } : x));
+
+    expect(capped.ruther).toBe(1);
+    expect(capped.shlok).toBe(3);
+  });
+
+  it("gives what they released to the watches that can use it", () => {
+    const before = day(LIVE);
+    const after = day(LIVE.map((x) =>
+      x.id === "ruther" ? { ...x, maxPerDay: 1 } : x.id === "shlok" ? { ...x, maxPerDay: 3 } : x));
+
+    expect(after.china + after.fun).toBeGreaterThan(before.china + before.fun);
+  });
+
+  it("leaves an uncapped watch exactly as it was", () => {
+    const before = day(LIVE);
+    const after = day(LIVE.map((x) => (x.id === "ruther" ? { ...x, maxPerDay: 99 } : x)));
+
+    // A ceiling above what it could ever use is not a change.
+    expect(after.ruther).toBe(before.ruther);
+  });
+
+  it("never spends more of the day than there is", () => {
+    const capped = day(LIVE.map((x) => ({ ...x, maxPerDay: 2 })));
+    expect(Object.values(capped).reduce((s, n) => s + n, 0)).toBeLessThanOrEqual(6 * CRON_HOURS.length);
+  });
+});
