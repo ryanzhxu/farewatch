@@ -262,3 +262,78 @@ describe("one slider up, the rest untouched", () => {
     expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(3);
   });
 });
+
+/**
+ * Reported 2026-12-09: moving one card's slider changed nobody's numbers.
+ *
+ * Not a UI fault. Allocation was computed per TICK, and six calls shared
+ * between three to six watches is about one each -- there is no room in a
+ * tick to express "this one gets six times as much". Weight has to be
+ * applied to the day's whole budget and then sliced across the ticks.
+ */
+describe("a slider that actually moves calls", () => {
+  const LIVE = { ruther: 16, shlok: 7, fun: 21 };
+
+  const day = (pools: Record<string, number>, weights: Record<string, number> = {}) => {
+    const watches = Object.entries(pools).map(([id, poolSize]) =>
+      w(id, weights[id] ?? 1, poolSize));
+    const total: Record<string, number> = {};
+    for (const x of watches) total[x.id] = 0;
+    for (const hour of CRON_HOURS) {
+      const a = allocateCallsPerTick(watches, 6, tickIndexForHour(hour));
+      for (const [id, n] of Object.entries(a)) total[id] += n;
+    }
+    return total;
+  };
+
+  // `fun` wants 21 a day and the budget cannot stretch to it, so it is the
+  // one with room to gain. `ruther` is not: at 16 it already receives every
+  // call it can spend, and no slider can conjure a seventeenth.
+  it("gives a squeezed watch more when its slider goes up", () => {
+    const even = day(LIVE);
+    const tilted = day(LIVE, { fun: 6 });
+
+    expect(tilted.fun).toBeGreaterThan(even.fun);
+  });
+
+  it("takes that from the others", () => {
+    const even = day(LIVE);
+    const tilted = day(LIVE, { fun: 6 });
+
+    expect(tilted.ruther + tilted.shlok).toBeLessThan(even.ruther + even.shlok);
+  });
+
+  // The ceiling the admin page has to be honest about: one full sweep a day
+  // is all a search can use, so a slider under a satisfied watch does
+  // nothing, and the card must say so rather than pretend.
+  it("cannot give a watch more than one sweep a day", () => {
+    const even = day(LIVE);
+    const tilted = day(LIVE, { ruther: 6 });
+
+    expect(even.ruther).toBe(LIVE.ruther);
+    expect(tilted.ruther).toBe(LIVE.ruther);
+  });
+
+  it("still spends the whole day", () => {
+    const cases: Record<string, number>[] = [{}, { ruther: 6 }, { fun: 4, shlok: 2 }];
+    for (const weights of cases) {
+      const got = day(LIVE, weights);
+      expect(Object.values(got).reduce((s, n) => s + n, 0)).toBe(6 * CRON_HOURS.length);
+    }
+  });
+
+  it("works with more watches than a tick has calls", () => {
+    const many = { ...LIVE, holiday: 8, china: 6, extra: 9, more: 4 };
+    const even = day(many);
+    const tilted = day(many, { holiday: 6 });
+
+    expect(tilted.holiday).toBeGreaterThan(even.holiday);
+    expect(Object.values(tilted).every((n) => n > 0)).toBe(true);
+  });
+
+  // Still never worth handing a watch more than it can spend.
+  it("does not give a watch more than about one sweep a day", () => {
+    const got = day(LIVE, { shlok: 6 });
+    expect(got.shlok).toBeLessThanOrEqual(LIVE.shlok * 2);
+  });
+});
