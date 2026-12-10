@@ -217,6 +217,22 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
   return id;
 }
 
+/**
+ * The top of the admin slider.
+ *
+ * Six because the budget is six calls a tick: a watch at the maximum beside
+ * five at the minimum already takes about half the day, which is as lopsided
+ * as a distribution should get before Pause is the honest answer instead.
+ */
+export const MAX_PRIORITY_WEIGHT = 6;
+
+/** Just the weight. The slider drags; it must not rewrite anything else. */
+export async function setWatchWeight(env: Env, id: string, weight: number): Promise<void> {
+  await env.DB.prepare(`UPDATE watches SET priority_weight = ?, updated_at = ? WHERE id = ?`)
+    .bind(weight, new Date().toISOString(), id)
+    .run();
+}
+
 export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
