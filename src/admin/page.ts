@@ -81,7 +81,14 @@ export function renderAdminPage(): string {
   .budget-top { display: flex; align-items: baseline; gap: 8px; }
   .budget-label { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: var(--mint-ink); }
   .budget-value { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--mint-ink); }
-  .budget-note { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .budget-note { font-size: 10.5px; color: var(--muted); margin-top: 2px;
+                 display: flex; align-items: center; gap: 8px; }
+  .budget-note > span { flex: 1; min-width: 0; }
+  .capbox { display: inline-flex; align-items: center; gap: 5px; margin: 0;
+            font-size: 9px; font-weight: 700; letter-spacing: .6px; color: var(--muted); }
+  .capbox input { width: 58px; margin: 0; padding: 4px 6px; font-size: 11px;
+                  text-align: center; border-radius: 8px; }
+  .capbox input.pending { border-color: var(--warn); color: var(--warn); font-weight: 700; }
   .budget-value.pending { color: var(--muted); font-weight: 400; }
   input.weight { -webkit-appearance: none; appearance: none; width: 100%;
                  height: 6px; border-radius: 3px; background: var(--rule);
@@ -426,6 +433,7 @@ function setAirport(input, code) {
 
 let budgetById = {};
 const MAX_WEIGHT = ${MAX_PRIORITY_WEIGHT};
+const MAX_CEILING = ${CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT};
 
 // Registered only so the page is installable and a push subscription has
 // something to attach to later. The worker itself caches nothing.
@@ -579,9 +587,7 @@ function budgetBlock(id) {
     : days <= 1.05 ? "full refresh daily"
     : "full refresh every " + days.toFixed(1) + " days";
   // A ceiling is a decision, not a squeeze, and the note has to say which.
-  const capped = b.maxCallsPerDay != null
-    ? " · capped at " + b.maxCallsPerDay + "/day"
-    : "";
+
   return \`
       <div class="budget">
         <div class="budget-top">
@@ -593,7 +599,13 @@ function budgetBlock(id) {
                onclick="stop(event)"
                oninput="stop(event); stageWeight('\${id}', this)"
                onchange="stop(event)">
-        <div class="budget-note">wants \${b.wantsPerDay}/day · \${refresh}\${capped}</div>
+        <div class="budget-note">
+          <span>wants \${b.wantsPerDay}/day · \${refresh}</span>
+          <label class="capbox" onclick="stop(event)">max/day
+            <input type="number" class="cap" min="1" max="\${MAX_CEILING}" placeholder="no cap"
+                   value="\${b.maxCallsPerDay == null ? "" : b.maxCallsPerDay}"
+                   onclick="stop(event)" oninput="stop(event); stageCap('\${id}', this)"></label>
+        </div>
       </div>\`;
 }
 
@@ -609,6 +621,7 @@ function renderDayBar(rows) {
 // keeps it in a pending map until Save is confirmed, so a stray touch on a
 // phone cannot quietly change what a subscriber gets.
 let pending = {};
+let pendingCaps = {};
 
 function stageWeight(id, input) {
   const weight = Number(input.value);
@@ -625,8 +638,23 @@ function stageWeight(id, input) {
   renderSaveBar();
 }
 
+// A ceiling the owner typed is staged exactly as a slider is. An empty
+// field means no ceiling, which is a change like any other -- and is NOT
+// zero, which would read as "never search this".
+function stageCap(id, input) {
+  const raw = input.value.trim();
+  const value = raw === "" ? null : Number(raw);
+  const current = (budgetById[id] || {}).maxCallsPerDay ?? null;
+
+  if (value === current) delete pendingCaps[id];
+  else pendingCaps[id] = value;
+
+  input.classList.toggle("pending", id in pendingCaps);
+  renderSaveBar();
+}
+
 function renderSaveBar() {
-  const n = Object.keys(pending).length;
+  const n = new Set([...Object.keys(pending), ...Object.keys(pendingCaps)]).size;
   const bar = document.getElementById("savebar");
   bar.hidden = n === 0;
   document.getElementById("savebarCount").textContent =
@@ -635,6 +663,7 @@ function renderSaveBar() {
 
 function discardWeights() {
   pending = {};
+  pendingCaps = {};
   renderSaveBar();
   loadWatches();
 }
@@ -642,10 +671,10 @@ function discardWeights() {
 async function openConfirm() {
   // Asked, not computed: the allocator is the only thing that knows what a
   // new set of weights does to everyone's share.
-  const res = await fetch("/admin/api/watches/weights/preview", {
+  const res = await fetch("/admin/api/watches/budget/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ weights: pending }),
+    body: JSON.stringify({ weights: pending, caps: pendingCaps }),
   });
   if (!res.ok) { alert("Could not work out what those changes would do."); return; }
   const { budgetSplit } = await res.json();
@@ -675,13 +704,14 @@ async function applyWeights() {
   const btn = document.getElementById("applyBtn");
   btn.disabled = true;
   try {
-    const res = await fetch("/admin/api/watches/weights", {
+    const res = await fetch("/admin/api/watches/budget", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weights: pending }),
+      body: JSON.stringify({ weights: pending, caps: pendingCaps }),
     });
     if (!res.ok) { alert("Could not save those changes."); return; }
     pending = {};
+    pendingCaps = {};
     closeConfirm();
     renderSaveBar();
     await loadWatches();

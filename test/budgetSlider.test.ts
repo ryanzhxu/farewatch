@@ -30,18 +30,18 @@ const split = async () => {
 // Design V-A: the sliders are moved freely and saved together, so the API
 // takes the whole set at once. One request per slider would leave a half
 // applied split on a dropped connection, with no way to tell which half.
-const saveWeights = (weights: Record<string, unknown>) =>
-  worker.fetch(new Request(`${ADMIN}/admin/api/watches/weights`, {
+const saveWeights = (weights: Record<string, unknown>, caps?: Record<string, unknown>) =>
+  worker.fetch(new Request(`${ADMIN}/admin/api/watches/budget`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ weights }),
+    body: JSON.stringify({ weights, caps }),
   }), env as never);
 
-const previewWeights = (weights: Record<string, unknown>) =>
-  worker.fetch(new Request(`${ADMIN}/admin/api/watches/weights/preview`, {
+const previewWeights = (weights: Record<string, unknown>, caps?: Record<string, unknown>) =>
+  worker.fetch(new Request(`${ADMIN}/admin/api/watches/budget/preview`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ weights }),
+    body: JSON.stringify({ weights, caps }),
   }), env as never);
 
 const setWeight = (id: string, weight: unknown) => saveWeights({ [id]: weight });
@@ -302,7 +302,7 @@ describe("saving a set of changes", () => {
   });
 
   it("needs the password", async () => {
-    const res = await worker.fetch(new Request(`${ADMIN}/admin/api/watches/weights`, {
+    const res = await worker.fetch(new Request(`${ADMIN}/admin/api/watches/budget`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ weights: { x: 2 } }),
     }), env as never);
@@ -353,5 +353,75 @@ describe("a per-watch ceiling", () => {
     insertWatch(db, { id: "w-a" });
     const [row] = (await split()).budgetSplit;
     expect(row.maxCallsPerDay).toBeNull();
+  });
+});
+
+// The ceiling existed in the database and the allocator before it existed on
+// screen; setting one still meant hand-written SQL.
+describe("setting a ceiling from the card", () => {
+  it("offers a field beside the slider", async () => {
+    insertWatch(db, { id: "w-a" });
+    const html = await (await worker.fetch(
+      new Request(`${ADMIN}/`, { headers: auth }), env as never)).text();
+
+    expect(html).toContain('class="cap"');
+    expect(html).toContain("stageCap");
+    expect(html).toContain("no cap");
+  });
+
+  it("previews what a ceiling would do, writing nothing", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+    insertWatch(db, { id: "w-b" });
+
+    const res = await previewWeights({}, { [a]: 1 });
+    const { budgetSplit } = await res.json() as { budgetSplit: { id: string; callsPerDay: number }[] };
+
+    expect(budgetSplit.find((r) => r.id === a)!.callsPerDay).toBe(1);
+    const row = db.sqlite.prepare("SELECT max_calls_per_day m FROM watches WHERE id = ?")
+      .get(a) as { m: number | null };
+    expect(row.m).toBeNull();
+  });
+
+  it("saves it", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+
+    expect((await saveWeights({}, { [a]: 3 })).status).toBe(200);
+
+    const row = db.sqlite.prepare("SELECT max_calls_per_day m FROM watches WHERE id = ?")
+      .get(a) as { m: number };
+    expect(row.m).toBe(3);
+  });
+
+  // An empty field is how a ceiling is removed; it must not read as zero,
+  // which would mean "never search this".
+  it("clears it when the field is emptied", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+    db.sqlite.prepare("UPDATE watches SET max_calls_per_day = 2 WHERE id = ?").run(a);
+
+    expect((await saveWeights({}, { [a]: null })).status).toBe(200);
+
+    const row = db.sqlite.prepare("SELECT max_calls_per_day m FROM watches WHERE id = ?")
+      .get(a) as { m: number | null };
+    expect(row.m).toBeNull();
+  });
+
+  it("refuses a ceiling that is not a sensible number of calls", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+    for (const bad of [0, -2, 1.5, 999, "lots"]) {
+      expect((await saveWeights({}, { [a]: bad })).status, String(bad)).toBe(400);
+    }
+    const row = db.sqlite.prepare("SELECT max_calls_per_day m FROM watches WHERE id = ?")
+      .get(a) as { m: number | null };
+    expect(row.m).toBeNull();
+  });
+
+  it("applies a weight and a ceiling together", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+
+    expect((await saveWeights({ [a]: 4 }, { [a]: 2 })).status).toBe(200);
+
+    const row = db.sqlite.prepare("SELECT priority_weight w, max_calls_per_day m FROM watches WHERE id = ?")
+      .get(a) as { w: number; m: number };
+    expect([row.w, row.m]).toEqual([4, 2]);
   });
 });

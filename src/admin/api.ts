@@ -4,8 +4,8 @@ import { buildSimplePool, buildWeekendPool, simplePoolSize } from "../jobs/watch
 import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { sweepCallCost } from "../jobs/calendarPlan";
-import { CALENDAR_SCREENING_ENABLED, CRON_HOURS, tickIndexForHour } from "../config";
-import { listAllWatches, createWatch, updateWatch, setWatchActive, setWatchWeight, MAX_PRIORITY_WEIGHT, deleteWatch, type WatchInput } from "../lib/watches";
+import { CALENDAR_SCREENING_ENABLED, CRON_HOURS, tickIndexForHour, CALLS_PER_ACCOUNT_PER_DAY, SERPAPI_ACCOUNT_COUNT } from "../config";
+import { listAllWatches, createWatch, updateWatch, setWatchActive, setWatchWeight, setWatchMaxCallsPerDay, MAX_PRIORITY_WEIGHT, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
 import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "../lib/requests";
 import { CALLS_PER_TICK } from "../config";
@@ -24,20 +24,49 @@ function badRequest(message: string): Response {
  * 1 to MAX_PRIORITY_WEIGHT: zero would mean "never search this", which Pause
  * already says properly and reversibly.
  */
-async function readWeights(request: Request): Promise<Record<string, number> | string> {
-  const body = (await request.json().catch(() => null)) as { weights?: unknown } | null;
-  const raw = body?.weights;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "missing field: weights";
+interface BudgetEdit {
+  weights: Record<string, number>;
+  caps: Record<string, number | null>;
+}
 
-  const out: Record<string, number> = {};
-  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
-    const weight = Number(value);
-    if (!Number.isInteger(weight) || weight < 1 || weight > MAX_PRIORITY_WEIGHT) {
-      return `Weight must be a whole number from 1 to ${MAX_PRIORITY_WEIGHT}.`;
+/** A ceiling above the whole day's budget limits nothing, so it is refused
+ *  rather than stored as a number that reads like a setting and is not. */
+const MAX_DAILY_CEILING = CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT;
+
+async function readBudgetEdit(request: Request): Promise<BudgetEdit | string> {
+  const body = (await request.json().catch(() => null)) as
+    { weights?: unknown; caps?: unknown } | null;
+  if (!body) return "missing body";
+
+  const weights: Record<string, number> = {};
+  const rawWeights = body.weights;
+  if (rawWeights && typeof rawWeights === "object" && !Array.isArray(rawWeights)) {
+    for (const [id, value] of Object.entries(rawWeights as Record<string, unknown>)) {
+      const weight = Number(value);
+      if (!Number.isInteger(weight) || weight < 1 || weight > MAX_PRIORITY_WEIGHT) {
+        return `Weight must be a whole number from 1 to ${MAX_PRIORITY_WEIGHT}.`;
+      }
+      weights[id] = weight;
     }
-    out[id] = weight;
   }
-  return out;
+
+  const caps: Record<string, number | null> = {};
+  const rawCaps = body.caps;
+  if (rawCaps && typeof rawCaps === "object" && !Array.isArray(rawCaps)) {
+    for (const [id, value] of Object.entries(rawCaps as Record<string, unknown>)) {
+      // null and "" both mean "no ceiling" -- an emptied field. Zero does
+      // NOT: that would read as "never search this", which Pause says
+      // properly and reversibly.
+      if (value === null || value === "") { caps[id] = null; continue; }
+      const cap = Number(value);
+      if (!Number.isInteger(cap) || cap < 1 || cap > MAX_DAILY_CEILING) {
+        return `A daily cap must be a whole number from 1 to ${MAX_DAILY_CEILING}, or blank.`;
+      }
+      caps[id] = cap;
+    }
+  }
+
+  return { weights, caps };
 }
 
 function parseWatchInput(body: any): WatchInput | string {
@@ -209,7 +238,10 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
 
   // Both the live split and the preview go through this, so what the
   // confirmation dialog promises and what the sweep then does cannot drift.
-  const budgetFor = async (overrides: Record<string, number> = {}) => {
+  const budgetFor = async (
+    overrides: Record<string, number> = {},
+    capOverrides: Record<string, number | null> = {}
+  ) => {
     const watches = await listAllWatches(env);
     const active = watches.filter((w) => w.active);
     const poolSizeOf = (w: typeof active[number]) =>
@@ -218,7 +250,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     const weighted: WeightedWatch[] = active.map((w) => ({
       id: w.id,
       weight: overrides[w.id] ?? w.priorityWeight,
-      maxPerDay: w.maxCallsPerDay,
+      maxPerDay: w.id in capOverrides ? capOverrides[w.id] : w.maxCallsPerDay,
       poolSize: costOf(w),
     }));
 
@@ -249,7 +281,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
         wantsPerDay: sweepCost,
         // Shown so a watch wanting 16 and getting 1 reads as a decision
         // rather than as the budget squeezing it.
-        maxCallsPerDay: w.maxCallsPerDay,
+        maxCallsPerDay: w.id in capOverrides ? capOverrides[w.id] : w.maxCallsPerDay,
         daysPerSweep: callsPerDay > 0 ? sweepCost / callsPerDay : null,
         estimatedDaysToFirstSweep: callsPerDay > 0 ? Math.ceil(sweepCost / callsPerDay) : null,
       };
@@ -269,10 +301,10 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
    * allocator knows those numbers, and it lives here, so the page asks
    * rather than reimplementing it and drifting.
    */
-  if (path === "/admin/api/watches/weights/preview" && request.method === "POST") {
-    const proposed = await readWeights(request);
-    if (typeof proposed === "string") return badRequest(proposed);
-    return jsonResponse(await budgetFor(proposed));
+  if (path === "/admin/api/watches/budget/preview" && request.method === "POST") {
+    const edit = await readBudgetEdit(request);
+    if (typeof edit === "string") return badRequest(edit);
+    return jsonResponse(await budgetFor(edit.weights, edit.caps));
   }
 
   /**
@@ -282,10 +314,11 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
    * connection, describing neither what was asked for nor what is stored.
    * Validation runs over every entry before anything is written.
    */
-  if (path === "/admin/api/watches/weights" && request.method === "POST") {
-    const proposed = await readWeights(request);
-    if (typeof proposed === "string") return badRequest(proposed);
-    for (const [id, weight] of Object.entries(proposed)) await setWatchWeight(env, id, weight);
+  if (path === "/admin/api/watches/budget" && request.method === "POST") {
+    const edit = await readBudgetEdit(request);
+    if (typeof edit === "string") return badRequest(edit);
+    for (const [id, weight] of Object.entries(edit.weights)) await setWatchWeight(env, id, weight);
+    for (const [id, cap] of Object.entries(edit.caps)) await setWatchMaxCallsPerDay(env, id, cap);
     return jsonResponse({ ok: true });
   }
 
