@@ -1,0 +1,89 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { createTestEnv, stubNetwork } from "./fakeD1";
+import worker from "../src/index";
+
+const ADMIN = "https://admin.farewatch.ryanxu.dev";
+const PUBLIC = "https://farewatch.ryanxu.dev";
+
+let env: never;
+
+beforeEach(() => {
+  env = createTestEnv().env as never;
+  vi.stubGlobal("fetch", vi.fn(stubNetwork({}).fetchImpl));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const get = (host: string, path: string, headers: Record<string, string> = {}) =>
+  worker.fetch(new Request(`${host}${path}`, { headers }), env as never);
+
+/**
+ * Installing the admin page to the home screen. iOS fetches the manifest and
+ * icons as ordinary requests, and an unauthenticated 302 to the login page
+ * makes the install silently fall back to a screenshot and the site's name.
+ */
+describe("the installable admin app", () => {
+  it("serves a manifest without asking for a password", async () => {
+    const res = await get(ADMIN, "/manifest.webmanifest");
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("manifest+json");
+    expect(res.headers.get("Location")).toBeNull();
+  });
+
+  it("asks to be opened without browser chrome", async () => {
+    const manifest = await (await get(ADMIN, "/manifest.webmanifest")).json() as {
+      display: string; start_url: string; icons: { sizes: string }[]; name: string;
+    };
+
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url).toBe("/");
+    expect(manifest.name).toMatch(/farewatch/i);
+    expect(manifest.icons.map((i) => i.sizes)).toContain("512x512");
+  });
+
+  it("serves the icons, also without a password", async () => {
+    for (const path of ["/icon-180.png", "/icon-192.png", "/icon-512.png"]) {
+      const res = await get(ADMIN, path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Content-Type"), path).toBe("image/png");
+      // A real PNG, not an HTML error page with the wrong header on it.
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect(Array.from(bytes.slice(0, 4)), path).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    }
+  });
+
+  it("serves a service worker from the root, so its scope covers the app", async () => {
+    const res = await get(ADMIN, "/sw.js");
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("javascript");
+  });
+
+  // Caching an admin page would show yesterday's queue to someone who thinks
+  // they are looking at today's, and could keep a logged-out view alive.
+  it("has a worker that caches nothing", async () => {
+    const js = await (await get(ADMIN, "/sw.js")).text();
+    expect(js).not.toMatch(/caches\.(open|match)/);
+  });
+
+  it("links the manifest and the Apple icon from the page itself", async () => {
+    const html = await (await get(ADMIN, "/", {
+      Authorization: `Basic ${btoa("admin:pw")}`,
+    })).text();
+
+    expect(html).toContain('rel="manifest"');
+    expect(html).toContain('rel="apple-touch-icon"');
+    expect(html).toContain('name="theme-color"');
+    expect(html).toContain("navigator.serviceWorker");
+  });
+
+  // The public site is a page people visit once, not an app they install.
+  // Asserting 404 would be asserting the catch-all's status code, which is
+  // pre-existing and unrelated; what matters is that no manifest comes back.
+  it("is not offered on the public site", async () => {
+    const res = await get(PUBLIC, "/manifest.webmanifest");
+
+    expect(res.headers.get("Content-Type") ?? "").not.toContain("manifest+json");
+    expect(await res.text()).not.toContain("standalone");
+  });
+});
