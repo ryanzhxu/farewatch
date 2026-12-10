@@ -45,6 +45,31 @@ const dayCutoff = (days: number) => cutoff(days).slice(0, 10);
  * of people and their asks, and deleting them is an erasure decision, not a
  * housekeeping one.
  */
+/**
+ * Switches off watches whose last departure date has gone by.
+ *
+ * Such a watch can only ever search for flights nobody can take, and it is
+ * not free: it spends real SerpApi calls on them every sweep, and the share
+ * of the day it holds comes out of watches that still mean something.
+ *
+ * Deactivated, never deleted. The row is a record of something somebody
+ * asked for, and moving its dates forward is the natural way to start it
+ * again. Already-paused watches are untouched -- the WHERE clause only sees
+ * active ones, so this can never wake something switched off by hand.
+ *
+ * Returns how many it stopped, so a suddenly quiet inbox has an explanation
+ * in the logs.
+ */
+export async function expirePastWatches(env: Env): Promise<number> {
+  const today = new Date().toISOString().slice(0, 10);
+  const result = await env.DB.prepare(
+    `UPDATE watches SET active = 0, updated_at = ? WHERE active = 1 AND depart_end < ?`
+  )
+    .bind(new Date().toISOString(), today)
+    .run();
+  return result.meta.changes ?? 0;
+}
+
 export async function pruneOldData(env: Env): Promise<PruneResult> {
   const [prices, alerts, auth, budget] = await env.DB.batch([
     env.DB.prepare(`DELETE FROM price_checks WHERE checked_at < ?`).bind(cutoff(PRICE_CHECK_RETENTION_DAYS)),

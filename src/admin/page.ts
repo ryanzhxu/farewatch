@@ -543,7 +543,7 @@ function renderCards(rows) {
       <div class="line">\${fmt(w.departStart)}–\${fmt(w.departEnd)} → \${fmt(w.returnStart)}–\${fmt(w.returnEnd)}</div>
       \${w.active ? budgetBlock(w.id) : ""}
       <div class="bottom">
-        <span class="chip \${w.active ? "on" : "off"}">\${w.active ? "Active" : "Paused"}</span>
+        <span class="chip \${w.active ? "on" : "off"}">\${stateOf(w)}</span>
         <span class="spacer"></span>
         <button onclick="stop(event); pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
         <button onclick="stop(event); runNow('\${w.id}')">Run now</button>
@@ -558,6 +558,15 @@ function renderCards(rows) {
 // Buttons live inside a card that is itself a button. Without this, pausing a
 // watch would also open its editor.
 function stop(e) { e.stopPropagation(); }
+
+// "Paused" and "Expired" are both inactive, and the difference matters: one
+// was a decision, the other is just a date that went by. Derived rather than
+// stored, so it stays right without anything having to run.
+function stateOf(w) {
+  if (w.active) return "Active";
+  const today = new Date().toISOString().slice(0, 10);
+  return w.departEnd < today ? "Expired" : "Paused";
+}
 
 // Design S-A: a labelled rail of its own between the dates and the buttons.
 // Paused watches get none -- they are allocated nothing, and a slider that
