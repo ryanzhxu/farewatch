@@ -182,3 +182,62 @@ describe("the slider responds", () => {
     expect(css.lastIndexOf("flex: 1 1 100%")).toBeGreaterThan(css.indexOf(".cityRow .ac { flex: 1; }"));
   });
 });
+
+// The public form asks for an email and nothing else. The admin form asked
+// for a name as well, which then had to be invented for every watch the
+// owner created and duplicated what the email already said.
+describe("the new-watch form", () => {
+  const page = async () =>
+    (await worker.fetch(new Request(`${ADMIN}/`, { headers: auth }), env as never)).text();
+
+  it("does not ask for a name", async () => {
+    const html = await page();
+    expect(html).not.toMatch(/<label>Name<input/);
+    // The email is the only identity the form now asks for, as on the
+    // public one.
+    expect(html).toContain('id="recipientEmail"');
+  });
+
+  it("names the watch after the address it mails", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN}/admin/api/watches`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        origin: "YVR", destinationType: "cities", destinations: ["YYZ"],
+        departStart: "2027-05-01", departEnd: "2027-05-10",
+        returnStart: "2027-05-08", returnEnd: "2027-05-20",
+        maxPriceCad: 900, priorityWeight: 1, recipientEmail: "sam@example.com",
+      }),
+    }), env as never);
+
+    expect(res.status).toBe(201);
+    const row = db.sqlite.prepare("SELECT name FROM watches").get() as { name: string };
+    expect(row.name).toBe("sam@example.com");
+  });
+
+  it("calls an owner's own watch something a person can read", async () => {
+    await worker.fetch(new Request(`${ADMIN}/admin/api/watches`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        origin: "YVR", destinationType: "cities", destinations: ["YYZ"],
+        departStart: "2027-05-01", departEnd: "2027-05-10",
+        returnStart: "2027-05-08", returnEnd: "2027-05-20",
+        maxPriceCad: 900, priorityWeight: 1,
+      }),
+    }), env as never);
+
+    const row = db.sqlite.prepare("SELECT name FROM watches").get() as { name: string };
+    expect(row.name).toMatch(/\w/);
+    expect(row.name).not.toBe("undefined");
+  });
+
+  // Reported on a real phone, where my emulator could not see it: with
+  // viewport-fit=cover the sheet extends under the rounded corners, so its
+  // own padding is no longer the whole story.
+  it("keeps the inputs clear of the screen edge", async () => {
+    const css = (await page()).slice(0, 20000);
+    expect(css).toContain("env(safe-area-inset-right)");
+    expect(css).toContain("env(safe-area-inset-left)");
+  });
+});

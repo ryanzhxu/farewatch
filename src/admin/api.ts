@@ -19,7 +19,10 @@ function badRequest(message: string): Response {
 }
 
 function parseWatchInput(body: any): WatchInput | string {
-  const required = ["name", "origin", "destinationType", "destinations", "departStart", "departEnd", "returnStart", "returnEnd", "maxPriceCad", "priorityWeight"];
+  // `name` is deliberately not required. The form stopped asking for one on
+  // 2026-12-09: it duplicated the recipient address, which is what the card
+  // shows anyway, and every owner-created watch needed one invented.
+  const required = ["origin", "destinationType", "destinations", "departStart", "departEnd", "returnStart", "returnEnd", "maxPriceCad", "priorityWeight"];
   for (const key of required) {
     if (body?.[key] === undefined || body[key] === null) return `missing field: ${key}`;
   }
@@ -30,7 +33,10 @@ function parseWatchInput(body: any): WatchInput | string {
     return "destinations must be a non-empty array";
   }
   return {
-    name: body.name,
+    // The address it mails, or a readable stand-in for the owner's own.
+    // Stored rather than derived at read time because older rows have names
+    // that were typed by hand and should keep them.
+    name: body.name || body.recipientEmail || "(owner)",
     origin: body.origin,
     destinationType: body.destinationType,
     destinations: body.destinations,

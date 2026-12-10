@@ -37,7 +37,8 @@ export function renderAdminPage(): string {
     font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
   }
-  .wrap { max-width: 1200px; margin: 0 auto; }
+  .wrap { max-width: 1200px; margin: 0 auto;
+          padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 
   header { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
   .dot { width: 12px; height: 12px; border-radius: 6px; background: var(--accent); flex: none; }
@@ -122,7 +123,13 @@ export function renderAdminPage(): string {
 
   /* Form: a centred dialog on desktop, a bottom sheet on a phone. */
   #overlay { display: none; position: fixed; inset: 0; background: rgba(16,35,63,.35); align-items: center; justify-content: center; padding: 18px; z-index: 20; }
-  #sheet { background: var(--surface); border-radius: 18px; padding: 22px; width: 520px; max-width: 100%; max-height: 90vh; overflow-y: auto; }
+  /* The side padding adds the safe-area inset because the page asks for
+     viewport-fit=cover, which lets an installed app run under the rounded
+     corners. Without it the inputs sit flush against the glass on a phone --
+     invisible in a desktop emulator, obvious in the hand. */
+  #sheet { background: var(--surface); border-radius: 18px; max-height: 90vh;
+           width: 520px; max-width: 100%; overflow-y: auto;
+           padding: 22px calc(22px + env(safe-area-inset-right)) 22px calc(22px + env(safe-area-inset-left)); }
   @media (max-width: 560px) {
     #overlay { align-items: flex-end; padding: 0; }
     #sheet { border-radius: 18px 18px 0 0; max-height: 92vh; width: 100%; }
@@ -234,7 +241,6 @@ export function renderAdminPage(): string {
     <h3 id="formTitle">New watch</h3>
     <form id="watchForm">
       <input type="hidden" id="watchId">
-      <label>Name<input type="text" id="name" required></label>
 
       <label>Flying from</label>
       <div class="ac"><input type="text" id="origin" autocomplete="off" placeholder="Search a city or airport" required></div>
@@ -584,7 +590,6 @@ function openForm(id) {
   const watch = id ? watches.find((w) => w.id === id) : null;
   if (watch) {
     document.getElementById("watchId").value = watch.id;
-    document.getElementById("name").value = watch.name;
     setAirport(originInput, watch.origin);
     document.querySelector('input[name="destType"][value="' + watch.destinationType + '"]').checked = true;
     if (watch.destinationType === "country") document.getElementById("country").value = watch.country ?? "";
@@ -629,7 +634,6 @@ async function submitForm(e) {
 
   const medianVal = document.getElementById("medianThresholdPct").value;
   const body = {
-    name: document.getElementById("name").value,
     origin,
     destinationType: destType,
     destinations,
