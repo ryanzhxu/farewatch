@@ -218,6 +218,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     const weighted: WeightedWatch[] = active.map((w) => ({
       id: w.id,
       weight: overrides[w.id] ?? w.priorityWeight,
+      maxPerDay: w.maxCallsPerDay,
       poolSize: costOf(w),
     }));
 
@@ -246,6 +247,9 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
         // slider is meaningless without it: 7/day is generous for a watch
         // wanting 7 and starvation for one wanting 40.
         wantsPerDay: sweepCost,
+        // Shown so a watch wanting 16 and getting 1 reads as a decision
+        // rather than as the budget squeezing it.
+        maxCallsPerDay: w.maxCallsPerDay,
         daysPerSweep: callsPerDay > 0 ? sweepCost / callsPerDay : null,
         estimatedDaysToFirstSweep: callsPerDay > 0 ? Math.ceil(sweepCost / callsPerDay) : null,
       };

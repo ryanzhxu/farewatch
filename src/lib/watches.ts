@@ -60,6 +60,7 @@ interface WatchRow {
   client_ref: string | null;
   client_id: number | null;
   currency: string | null;
+  max_calls_per_day: number | null;
 }
 
 export type Watch = NormalizedWatch & {
@@ -83,6 +84,8 @@ export type Watch = NormalizedWatch & {
   // The clients row behind this watch. Needed to reach the passcode that
   // guards editing; null for the owner's own watches, which have no client.
   clientId: number | null;
+  /** Absolute ceiling on calls a day. Null means the slider alone decides. */
+  maxCallsPerDay: number | null;
 };
 
 function destinationsColumn(input: WatchInput): string {
@@ -126,6 +129,7 @@ function normalizeRow(row: WatchRow): Watch {
     clientRef: row.client_ref,
     clientId: row.client_id ?? null,
     currency: row.currency ?? DEFAULT_CURRENCY,
+    maxCallsPerDay: row.max_calls_per_day ?? null,
   };
 }
 
@@ -225,6 +229,15 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
  * as a distribution should get before Pause is the honest answer instead.
  */
 export const MAX_PRIORITY_WEIGHT = 6;
+
+/** Just the ceiling. Null clears it. */
+export async function setWatchMaxCallsPerDay(
+  env: Env, id: string, maxCallsPerDay: number | null
+): Promise<void> {
+  await env.DB.prepare(`UPDATE watches SET max_calls_per_day = ?, updated_at = ? WHERE id = ?`)
+    .bind(maxCallsPerDay, new Date().toISOString(), id)
+    .run();
+}
 
 /** Just the weight. The slider drags; it must not rewrite anything else. */
 export async function setWatchWeight(env: Env, id: string, weight: number): Promise<void> {

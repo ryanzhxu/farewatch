@@ -5,6 +5,15 @@ export interface WeightedWatch {
   weight: number;
   /** SerpApi calls one FULL sweep of this watch costs. */
   poolSize: number;
+  /**
+   * An absolute ceiling on calls a day, when the owner has set one.
+   *
+   * Weight cannot say this. Weight is relative, and the allocator hands a
+   * watch whatever the others cannot absorb -- with every other watch capped
+   * at one sweep a day, the lowest weight still collected 13. "One call a
+   * day" is an absolute statement and needs an absolute control.
+   */
+  maxPerDay?: number | null;
 }
 
 /**
@@ -41,11 +50,23 @@ export function allocateCallsPerTick(
   // ratio; a tick's six cannot. The day is split proportionally first, and
   // the tick takes its slice at the bottom.
   const dailyBudget = callsPerTick * TICKS_PER_DAY;
-  const need = watches.map((w) => ({
-    id: w.id,
-    weight: Math.max(0, w.weight),
-    need: Math.max(0, w.poolSize),
-  }));
+  // `ceiling` is absolute and `need` is "one full sweep". They are separate
+  // because the surplus pass deliberately hands EXTRA sweeps to watches that
+  // want them -- which must never apply to a watch the owner has capped.
+  const need = watches.map((w) => {
+    const ceiling = w.maxPerDay != null ? Math.max(0, w.maxPerDay) : Infinity;
+    const poolSize = Math.max(0, w.poolSize);
+    return {
+      id: w.id,
+      weight: Math.max(0, w.weight),
+      need: Math.min(poolSize, ceiling),
+      ceiling,
+      // A ceiling above a full sweep never limits anything, so the watch
+      // should behave exactly as an uncapped one -- including absorbing the
+      // rounding. Only a ceiling that actually binds makes a watch rigid.
+      binding: ceiling < poolSize,
+    };
+  });
   if (need.every((n) => n.need <= 0)) return {};
 
   const exact: Record<string, number> = {};
@@ -80,10 +101,25 @@ export function allocateCallsPerTick(
   // Everyone's daily need is met and budget is left over. Spending it on extra
   // sweeps beats letting it expire -- fares move between ticks.
   if (remaining > 1e-9) {
-    const weightSum = need.reduce((s, n) => s + n.weight, 0);
-    for (const n of need) {
-      const bias = weightSum > 0 ? n.weight / weightSum : 1 / need.length;
-      exact[n.id] += remaining * bias;
+    // Extra sweeps for watches that want them, each clamped to its ceiling --
+    // a cap the owner set is not a starting point to be topped up from. The
+    // clamp is what enforces that; filtering capped watches out of `takers`
+    // first was tried and removed, because no mutation could tell the two
+    // apart. Repeated because each pass can fill somebody to their ceiling
+    // and leave budget still unplaced.
+    let spare = remaining;
+    for (let pass = 0; pass < need.length && spare > 1e-9; pass++) {
+      const takers = need;
+      const weightSum = takers.reduce((s, n) => s + n.weight, 0);
+      let placed = 0;
+      for (const n of takers) {
+        const bias = weightSum > 0 ? n.weight / weightSum : 1 / takers.length;
+        const give = Math.min(spare * bias, n.ceiling - exact[n.id]);
+        exact[n.id] += give;
+        placed += give;
+      }
+      if (placed <= 1e-9) break;
+      spare -= placed;
     }
   }
 
@@ -145,13 +181,22 @@ export function allocateCallsPerTick(
     (a, b) => residual(b) - residual(a) || b.weight - a.weight || turn(a.id) - turn(b.id)
   );
 
-  for (let i = 0; allocated < callsPerTick && i < byResidual.length; i++) {
-    const n = byResidual[i];
+  // Neither fix-up touches a watch the owner capped. Its day plan already
+  // sums to exactly the ceiling, so adding would break the promise and
+  // removing would quietly give it less than was asked for -- which is how
+  // "3 a day" came out as 2. Uncapped watches absorb the rounding instead,
+  // and if every watch is capped the remainder simply goes unspent, which is
+  // the correct reading of capping everything.
+  const flexible = byResidual.filter((n) => !n.binding);
+  for (let i = 0; allocated < callsPerTick && i < flexible.length; i++) {
+    const n = flexible[i];
+    // Even a non-binding ceiling is still a ceiling.
+    if (Math.floor(share(n, tickIndex + 1)) + 1 > n.ceiling) continue;
     allocation[n.id] += 1;
     allocated += 1;
   }
-  for (let i = byResidual.length - 1; allocated > callsPerTick && i >= 0; i--) {
-    const n = byResidual[i];
+  for (let i = flexible.length - 1; allocated > callsPerTick && i >= 0; i--) {
+    const n = flexible[i];
     if (allocation[n.id] <= 0) continue;
     allocation[n.id] -= 1;
     allocated -= 1;
