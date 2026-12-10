@@ -47,12 +47,19 @@ describe("the gate", () => {
 
     expect(res.status).toBe(200);
     expect(html).toMatch(/code/i);
+
     // Design X-A: following the link must reveal nothing. A mail scanner
     // fetches this, and so does anyone the URL leaks to.
-    expect(html).not.toContain("priya@example.com");
-    expect(html).not.toContain("YYZ");
-    expect(html).not.toContain("2027-03-01");
-    expect(html).not.toContain("900");
+    //
+    // The token is removed from the haystack first. It is 32 random hex
+    // characters and legitimately appears in the form's action, so it can
+    // contain any short digit string by chance -- this failed on CI, and
+    // only on CI, when a token happened to contain "900".
+    const body = html.split(token).join("<token>");
+    expect(body).not.toContain("priya@example.com");
+    expect(body).not.toContain("YYZ");
+    expect(body).not.toContain("2027-03-01");
+    expect(body).not.toContain("900");
   });
 
   it("never prints the code it is asking for", async () => {
