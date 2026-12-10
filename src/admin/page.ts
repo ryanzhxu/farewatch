@@ -1,3 +1,6 @@
+import { MAX_PRIORITY_WEIGHT } from "../lib/watches";
+import { CALLS_PER_ACCOUNT_PER_DAY, SERPAPI_ACCOUNT_COUNT } from "../config";
+
 export function renderAdminPage(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -63,6 +66,29 @@ export function renderAdminPage(): string {
   /* The whole card opens the editor, so anything else clickable inside it must
      stop the click from bubbling -- see stopPropagation in the handlers. */
   .card .bottom button { cursor: pointer; }
+
+  /* Design S-A: its own rail between the dates and the buttons. The card
+     grows by about 40px and nothing else moves. */
+  .budget { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+  .budget-top { display: flex; align-items: baseline; gap: 8px; }
+  .budget-label { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: var(--mint-ink); }
+  .budget-value { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--mint-ink); }
+  .budget-note { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  input.weight { -webkit-appearance: none; appearance: none; width: 100%;
+                 height: 6px; border-radius: 3px; background: var(--rule);
+                 margin: 10px 0 4px; cursor: pointer; }
+  input.weight::-webkit-slider-thumb { -webkit-appearance: none; appearance: none;
+                 width: 18px; height: 18px; border-radius: 999px;
+                 background: var(--ink); cursor: pointer; }
+  input.weight::-moz-range-thumb { width: 18px; height: 18px; border: 0;
+                 border-radius: 999px; background: var(--ink); cursor: pointer; }
+
+  .daybar { margin: 0 0 14px; }
+  .daybar-top { display: flex; align-items: baseline; margin-bottom: 6px; }
+  .daybar-label { font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: var(--mint-ink); }
+  .daybar-count { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .daybar-track { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; }
+  .daybar-fill { height: 10px; border-radius: 5px; background: var(--accent); width: 0; }
   .who { font-size: 17px; font-weight: 700; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The reference is the quietest thing on the card: bottom, right, faint,
      monospaced, below a hairline. Present when wanted, never read first. */
@@ -166,6 +192,13 @@ export function renderAdminPage(): string {
     </table>
   </section>
 
+  <div class="daybar">
+    <div class="daybar-top">
+      <span class="daybar-label">TODAY'S SEARCHES</span>
+      <span class="daybar-count" id="dayCount"></span>
+    </div>
+    <div class="daybar-track"><div class="daybar-fill" id="dayFill"></div></div>
+  </div>
   <div class="cards" id="cards"></div>
 
   <details class="budget-detail">
@@ -307,17 +340,25 @@ function setAirport(input, code) {
   if (code) input.dataset.code = code; else delete input.dataset.code;
 }
 
+let budgetById = {};
+const MAX_WEIGHT = ${MAX_PRIORITY_WEIGHT};
+
 /* ------------------------------------------------------------------ render */
 async function loadWatches() {
   const res = await fetch("/admin/api/watches");
   const data = await res.json();
   watches = data.watches;
   const sorted = [...data.watches].sort((a, b) => Number(b.active) - Number(a.active));
+  budgetById = Object.fromEntries(data.budgetSplit.map((b) => [b.id, b]));
   renderCards(sorted);
   renderBudget(data.budgetSplit);
+  renderDayBar(data.budgetSplit);
   const active = data.watches.filter((w) => w.active).length;
+  // Read off the split rather than typed in: the hardcoded "21" here outlived
+  // the move to six SerpApi accounts and was wrong by half.
+  const perDay = data.budgetSplit.reduce((sum, b) => sum + b.callsPerDay, 0);
   document.getElementById("budgetLine").textContent =
-    data.watches.length + " watches · " + active + " active · 21 searches/day shared";
+    data.watches.length + " watches · " + active + " active · " + perDay + " searches/day shared";
 }
 
 async function loadRequests() {
@@ -410,6 +451,7 @@ function renderCards(rows) {
         · \${esc(destLabel(w))}
       </div>
       <div class="line">\${fmt(w.departStart)}–\${fmt(w.departEnd)} → \${fmt(w.returnStart)}–\${fmt(w.returnEnd)}</div>
+      \${w.active ? budgetBlock(w.id) : ""}
       <div class="bottom">
         <span class="chip \${w.active ? "on" : "off"}">\${w.active ? "Active" : "Paused"}</span>
         <span class="spacer"></span>
@@ -426,6 +468,49 @@ function renderCards(rows) {
 // Buttons live inside a card that is itself a button. Without this, pausing a
 // watch would also open its editor.
 function stop(e) { e.stopPropagation(); }
+
+// Design S-A: a labelled rail of its own between the dates and the buttons.
+// Paused watches get none -- they are allocated nothing, and a slider that
+// cannot move is worse than no slider.
+function budgetBlock(id) {
+  const b = budgetById[id];
+  if (!b) return "";
+  const days = b.daysPerSweep;
+  const refresh = !days ? "never refreshes"
+    : days <= 1.05 ? "full refresh daily"
+    : "full refresh every " + days.toFixed(1) + " days";
+  return \`
+      <div class="budget">
+        <div class="budget-top">
+          <span class="budget-label">SEARCHES A DAY</span>
+          <span class="budget-value">\${b.callsPerDay}/day</span>
+        </div>
+        <input type="range" min="1" max="\${MAX_WEIGHT}" value="\${b.weight}"
+               data-id="\${id}" class="weight"
+               onclick="stop(event)" oninput="stop(event)"
+               onchange="stop(event); setWeight('\${id}', this.value)">
+        <div class="budget-note">wants \${b.wantsPerDay}/day · \${refresh}</div>
+      </div>\`;
+}
+
+function renderDayBar(rows) {
+  const used = rows.reduce((sum, r) => sum + r.callsPerDay, 0);
+  const total = ${CALLS_PER_ACCOUNT_PER_DAY * SERPAPI_ACCOUNT_COUNT};
+  document.getElementById("dayCount").textContent = used + " of " + total + " allocated";
+  document.getElementById("dayFill").style.width =
+    Math.min(100, Math.round((used / total) * 100)) + "%";
+}
+
+async function setWeight(id, weight) {
+  await fetch("/admin/api/watches/" + id + "/weight", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weight: Number(weight) }),
+  });
+  // Re-read rather than guess: moving one slider changes every other watch's
+  // share, and the only honest source for those numbers is the allocator.
+  await loadWatches();
+}
 
 function renderBudget(rows) {
   document.getElementById("budgetRows").innerHTML = rows.map((r) => \`

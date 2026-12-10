@@ -4,8 +4,8 @@ import { buildSimplePool, buildWeekendPool, simplePoolSize } from "../jobs/watch
 import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { sweepCallCost } from "../jobs/calendarPlan";
-import { CALENDAR_SCREENING_ENABLED } from "../config";
-import { listAllWatches, createWatch, updateWatch, setWatchActive, deleteWatch, type WatchInput } from "../lib/watches";
+import { CALENDAR_SCREENING_ENABLED, CRON_HOURS, tickIndexForHour } from "../config";
+import { listAllWatches, createWatch, updateWatch, setWatchActive, setWatchWeight, MAX_PRIORITY_WEIGHT, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
 import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "../lib/requests";
 import { CALLS_PER_TICK } from "../config";
@@ -186,18 +186,33 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
       w.poolType === null ? simplePoolSize(w) : buildWeekendPool(w, new Date()).length;
     const costOf = (w: typeof active[number]) => sweepCallCost(w, CALENDAR_SCREENING_ENABLED, (x) => poolSizeOf(x as typeof w));
     const weighted: WeightedWatch[] = active.map((w) => ({ id: w.id, weight: w.priorityWeight, poolSize: costOf(w) }));
-    const allocation = allocateCallsPerTick(weighted, CALLS_PER_TICK);
+
+    // Summed over the day's real ticks rather than read off one of them. The
+    // allocator rotates who gets the leftover call, so a single tick is not a
+    // seventh of the day -- quoting one and multiplying by seven would show
+    // the slider moving numbers that do not match what actually runs.
+    const perDay: Record<string, number> = {};
+    for (const hour of CRON_HOURS) {
+      const tick = allocateCallsPerTick(weighted, CALLS_PER_TICK, tickIndexForHour(hour));
+      for (const [id, calls] of Object.entries(tick)) perDay[id] = (perDay[id] ?? 0) + calls;
+    }
+
     const budgetSplit = active.map((w) => {
       // Against the real cost under the watch's actual strategy, so the
       // estimate matches what the sweep will do rather than the cartesian
       // pool it no longer prices.
       const sweepCost = costOf(w);
-      const callsPerDay = (allocation[w.id] ?? 0) * 7;
+      const callsPerDay = perDay[w.id] ?? 0;
       return {
         id: w.id,
         name: w.name,
         weight: w.priorityWeight,
         callsPerDay,
+        // What the search would spend if it could run in full every day. The
+        // slider is meaningless without it: 7/day is generous for a watch
+        // wanting 7 and starvation for one wanting 40.
+        wantsPerDay: sweepCost,
+        daysPerSweep: callsPerDay > 0 ? sweepCost / callsPerDay : null,
         estimatedDaysToFirstSweep: callsPerDay > 0 ? Math.ceil(sweepCost / callsPerDay) : null,
       };
     });
@@ -212,7 +227,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     return jsonResponse({ id }, 201);
   }
 
-  const idMatch = path.match(/^\/admin\/api\/watches\/([^/]+)(\/(pause|resume|run-now))?$/);
+  const idMatch = path.match(/^\/admin\/api\/watches\/([^/]+)(\/(pause|resume|run-now|weight))?$/);
   if (idMatch) {
     const id = idMatch[1];
     const action = idMatch[3];
@@ -234,6 +249,21 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     }
     if (action === "resume" && request.method === "POST") {
       await setWatchActive(env, id, true);
+      return jsonResponse({ ok: true });
+    }
+    // Its own endpoint rather than a full PUT: a slider drags, and resending
+    // the entire watch on every frame would make a mis-parse of some unrelated
+    // field able to rewrite dates nobody touched.
+    if (action === "weight" && request.method === "POST") {
+      const body = (await request.json().catch(() => null)) as { weight?: unknown } | null;
+      const weight = Number(body?.weight);
+      // Zero would read as "never search this", which Pause already says
+      // properly and reversibly. The ceiling keeps one search from swamping
+      // the others so completely that the panel stops being readable.
+      if (!Number.isInteger(weight) || weight < 1 || weight > MAX_PRIORITY_WEIGHT) {
+        return badRequest(`Weight must be a whole number from 1 to ${MAX_PRIORITY_WEIGHT}.`);
+      }
+      await setWatchWeight(env, id, weight);
       return jsonResponse({ ok: true });
     }
     if (action === "run-now" && request.method === "POST") {
