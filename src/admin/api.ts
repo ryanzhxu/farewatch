@@ -18,6 +18,28 @@ function badRequest(message: string): Response {
   return jsonResponse({ error: message }, 400);
 }
 
+/**
+ * Reads {weights: {id: n}} and refuses the lot if any one is wrong.
+ *
+ * 1 to MAX_PRIORITY_WEIGHT: zero would mean "never search this", which Pause
+ * already says properly and reversibly.
+ */
+async function readWeights(request: Request): Promise<Record<string, number> | string> {
+  const body = (await request.json().catch(() => null)) as { weights?: unknown } | null;
+  const raw = body?.weights;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "missing field: weights";
+
+  const out: Record<string, number> = {};
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    const weight = Number(value);
+    if (!Number.isInteger(weight) || weight < 1 || weight > MAX_PRIORITY_WEIGHT) {
+      return `Weight must be a whole number from 1 to ${MAX_PRIORITY_WEIGHT}.`;
+    }
+    out[id] = weight;
+  }
+  return out;
+}
+
 function parseWatchInput(body: any): WatchInput | string {
   // `name` is deliberately not required. The form stopped asking for one on
   // 2026-12-09: it duplicated the recipient address, which is what the card
@@ -185,13 +207,19 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     }
   }
 
-  if (path === "/admin/api/watches" && request.method === "GET") {
+  // Both the live split and the preview go through this, so what the
+  // confirmation dialog promises and what the sweep then does cannot drift.
+  const budgetFor = async (overrides: Record<string, number> = {}) => {
     const watches = await listAllWatches(env);
     const active = watches.filter((w) => w.active);
     const poolSizeOf = (w: typeof active[number]) =>
       w.poolType === null ? simplePoolSize(w) : buildWeekendPool(w, new Date()).length;
     const costOf = (w: typeof active[number]) => sweepCallCost(w, CALENDAR_SCREENING_ENABLED, (x) => poolSizeOf(x as typeof w));
-    const weighted: WeightedWatch[] = active.map((w) => ({ id: w.id, weight: w.priorityWeight, poolSize: costOf(w) }));
+    const weighted: WeightedWatch[] = active.map((w) => ({
+      id: w.id,
+      weight: overrides[w.id] ?? w.priorityWeight,
+      poolSize: costOf(w),
+    }));
 
     // Summed over the day's real ticks rather than read off one of them. The
     // allocator rotates who gets the leftover call, so a single tick is not a
@@ -222,7 +250,39 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
         estimatedDaysToFirstSweep: callsPerDay > 0 ? Math.ceil(sweepCost / callsPerDay) : null,
       };
     });
-    return jsonResponse({ watches, budgetSplit });
+    return { watches, budgetSplit };
+  };
+
+  if (path === "/admin/api/watches" && request.method === "GET") {
+    return jsonResponse(await budgetFor());
+  }
+
+  /**
+   * What the split WOULD be. Writes nothing.
+   *
+   * The dialog has to say "25/day becomes 31/day" for every watch, including
+   * the ones nobody touched -- one slider moves everyone's share. Only the
+   * allocator knows those numbers, and it lives here, so the page asks
+   * rather than reimplementing it and drifting.
+   */
+  if (path === "/admin/api/watches/weights/preview" && request.method === "POST") {
+    const proposed = await readWeights(request);
+    if (typeof proposed === "string") return badRequest(proposed);
+    return jsonResponse(await budgetFor(proposed));
+  }
+
+  /**
+   * Saves the whole set at once.
+   *
+   * One request per slider would leave a half-applied split behind a dropped
+   * connection, describing neither what was asked for nor what is stored.
+   * Validation runs over every entry before anything is written.
+   */
+  if (path === "/admin/api/watches/weights" && request.method === "POST") {
+    const proposed = await readWeights(request);
+    if (typeof proposed === "string") return badRequest(proposed);
+    for (const [id, weight] of Object.entries(proposed)) await setWatchWeight(env, id, weight);
+    return jsonResponse({ ok: true });
   }
 
   if (path === "/admin/api/watches" && request.method === "POST") {
@@ -233,7 +293,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     return jsonResponse({ id }, 201);
   }
 
-  const idMatch = path.match(/^\/admin\/api\/watches\/([^/]+)(\/(pause|resume|run-now|weight))?$/);
+  const idMatch = path.match(/^\/admin\/api\/watches\/([^/]+)(\/(pause|resume|run-now))?$/);
   if (idMatch) {
     const id = idMatch[1];
     const action = idMatch[3];
@@ -255,21 +315,6 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     }
     if (action === "resume" && request.method === "POST") {
       await setWatchActive(env, id, true);
-      return jsonResponse({ ok: true });
-    }
-    // Its own endpoint rather than a full PUT: a slider drags, and resending
-    // the entire watch on every frame would make a mis-parse of some unrelated
-    // field able to rewrite dates nobody touched.
-    if (action === "weight" && request.method === "POST") {
-      const body = (await request.json().catch(() => null)) as { weight?: unknown } | null;
-      const weight = Number(body?.weight);
-      // Zero would read as "never search this", which Pause already says
-      // properly and reversibly. The ceiling keeps one search from swamping
-      // the others so completely that the panel stops being readable.
-      if (!Number.isInteger(weight) || weight < 1 || weight > MAX_PRIORITY_WEIGHT) {
-        return badRequest(`Weight must be a whole number from 1 to ${MAX_PRIORITY_WEIGHT}.`);
-      }
-      await setWatchWeight(env, id, weight);
       return jsonResponse({ ok: true });
     }
     if (action === "run-now" && request.method === "POST") {

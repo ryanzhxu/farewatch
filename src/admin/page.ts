@@ -98,6 +98,43 @@ export function renderAdminPage(): string {
   .daybar-count { margin-left: auto; font-size: 11px; color: var(--muted); }
   .daybar-track { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; }
   .daybar-fill { height: 10px; border-radius: 5px; background: var(--accent); width: 0; }
+
+  /* Sticky, because the cards scroll and unsaved state must not scroll away. */
+  .savebar { position: sticky; bottom: 14px; z-index: 15; display: flex; align-items: center;
+             gap: 8px; margin-top: 16px; padding: 12px 14px; border-radius: 14px;
+             background: var(--ink); color: #fff; font-size: 13px; font-weight: 700;
+             box-shadow: 0 10px 28px rgba(16,35,63,.22); }
+  .savebar .spacer { flex: 1; }
+  .savebar button { color: #fff; border-color: rgba(255,255,255,.35); background: transparent; }
+  .savebar button:hover { background: rgba(255,255,255,.12); border-color: #fff; }
+  .savebar button.primary { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+
+  /* A pending slider is amber: it is a promise, not a fact.
+     The whole thumb has to be restated, not just its colour -- WebKit treats
+     a second ::-webkit-slider-thumb rule as a fresh box and drops the size
+     set by the first, which made the thumb disappear entirely. */
+  input.weight.pending::-webkit-slider-thumb { -webkit-appearance: none; appearance: none;
+                 width: 18px; height: 18px; border-radius: 999px;
+                 background: var(--warn); cursor: pointer; }
+  input.weight.pending::-moz-range-thumb { width: 18px; height: 18px; border: 0;
+                 border-radius: 999px; background: var(--warn); cursor: pointer; }
+  .budget-value.staged { color: var(--warn); }
+
+  #confirmOverlay { display: none; position: fixed; inset: 0; background: rgba(16,35,63,.35);
+                    align-items: center; justify-content: center; padding: 18px; z-index: 30; }
+  #confirmOverlay.open { display: flex; }
+  #confirmSheet { background: var(--surface); border-radius: 18px; max-width: 460px; width: 100%;
+                  max-height: 86vh; overflow-y: auto;
+                  padding: 22px calc(22px + env(safe-area-inset-right)) 22px calc(22px + env(safe-area-inset-left)); }
+  #confirmSheet h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: -.3px; }
+  #confirmSheet .said { margin: 0 0 16px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .chg { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+  .chg .who2 { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chg .was { color: var(--muted); }
+  .chg .now { font-weight: 700; }
+  .chg .now.up { color: var(--mint-ink); }
+  .chg .now.down { color: var(--warn); }
+  .confirm-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
   .who { font-size: 17px; font-weight: 700; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The reference is the quietest thing on the card: bottom, right, faint,
      monospaced, below a hairline. Present when wanted, never read first. */
@@ -226,6 +263,28 @@ export function renderAdminPage(): string {
     <div class="daybar-track"><div class="daybar-fill" id="dayFill"></div></div>
   </div>
   <div class="cards" id="cards"></div>
+
+  <!-- Design V-A. Appears only while something is pending; nothing a slider
+       does is written until Save is confirmed. -->
+  <div class="savebar" id="savebar" hidden>
+    <span id="savebarCount"></span>
+    <span class="spacer"></span>
+    <button onclick="discardWeights()">Discard</button>
+    <button class="primary" onclick="openConfirm()">Save</button>
+  </div>
+
+  <div id="confirmOverlay">
+    <div id="confirmSheet">
+      <h3>Apply these changes?</h3>
+      <p class="said">Nothing has been saved yet. The day's searches are split between
+        every active watch, so one change moves the others.</p>
+      <div id="confirmList"></div>
+      <div class="confirm-actions">
+        <button onclick="closeConfirm()">Cancel</button>
+        <button class="primary" id="applyBtn" onclick="applyWeights()">Apply changes</button>
+      </div>
+    </div>
+  </div>
 
   <details class="budget-detail">
     <summary>Budget split across active watches</summary>
@@ -519,8 +578,8 @@ function budgetBlock(id) {
         <input type="range" min="1" max="\${MAX_WEIGHT}" value="\${b.weight}"
                data-id="\${id}" class="weight"
                onclick="stop(event)"
-               oninput="stop(event); previewWeight(this)"
-               onchange="stop(event); setWeight('\${id}', this.value)">
+               oninput="stop(event); stageWeight('\${id}', this)"
+               onchange="stop(event)">
         <div class="budget-note">wants \${b.wantsPerDay}/day · \${refresh}</div>
       </div>\`;
 }
@@ -533,26 +592,89 @@ function renderDayBar(rows) {
     Math.min(100, Math.round((used / total) * 100)) + "%";
 }
 
-// What a slider can honestly show mid-drag. The figure beside it is the
-// allocator's answer for the whole fleet, and that cannot be computed here --
-// moving this slider changes every other card too. So the number steps aside
-// while the thumb is down rather than displaying a stale value as if it were
-// current.
-function previewWeight(input) {
+// Staged, never written. A slider now only records an intention; the page
+// keeps it in a pending map until Save is confirmed, so a stray touch on a
+// phone cannot quietly change what a subscriber gets.
+let pending = {};
+
+function stageWeight(id, input) {
+  const weight = Number(input.value);
+  if (weight === (budgetById[id] || {}).weight) delete pending[id];
+  else pending[id] = weight;
+
+  input.classList.toggle("pending", id in pending);
   const value = input.closest(".budget").querySelector(".budget-value");
-  value.textContent = "priority " + input.value;
-  value.classList.add("pending");
+  const was = (budgetById[id] || {}).callsPerDay;
+  // The day figure cannot be recomputed here -- one slider moves every other
+  // watch -- so it shows the priority being chosen until the server is asked.
+  value.textContent = id in pending ? was + "/day · priority " + weight : was + "/day";
+  value.classList.toggle("staged", id in pending);
+  renderSaveBar();
 }
 
-async function setWeight(id, weight) {
-  await fetch("/admin/api/watches/" + id + "/weight", {
+function renderSaveBar() {
+  const n = Object.keys(pending).length;
+  const bar = document.getElementById("savebar");
+  bar.hidden = n === 0;
+  document.getElementById("savebarCount").textContent =
+    n + (n === 1 ? " unsaved change" : " unsaved changes");
+}
+
+function discardWeights() {
+  pending = {};
+  renderSaveBar();
+  loadWatches();
+}
+
+async function openConfirm() {
+  // Asked, not computed: the allocator is the only thing that knows what a
+  // new set of weights does to everyone's share.
+  const res = await fetch("/admin/api/watches/weights/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ weight: Number(weight) }),
+    body: JSON.stringify({ weights: pending }),
   });
-  // Re-read rather than guess: moving one slider changes every other watch's
-  // share, and the only honest source for those numbers is the allocator.
-  await loadWatches();
+  if (!res.ok) { alert("Could not work out what those changes would do."); return; }
+  const { budgetSplit } = await res.json();
+
+  const rows = budgetSplit
+    .map((after) => ({ after, before: budgetById[after.id] }))
+    .filter((r) => r.before && r.before.callsPerDay !== r.after.callsPerDay);
+
+  document.getElementById("confirmList").innerHTML = rows.length
+    ? rows.map((r) => {
+        const dir = r.after.callsPerDay > r.before.callsPerDay ? "up" : "down";
+        return '<div class="chg"><span class="who2">' + esc(r.after.name) + "</span>" +
+          '<span class="was">' + r.before.callsPerDay + "/day</span>" +
+          '<span class="was">&rarr;</span>' +
+          '<span class="now ' + dir + '">' + r.after.callsPerDay + "/day</span></div>";
+      }).join("")
+    : '<div class="chg"><span class="who2">No watch ends up with a different share.</span></div>';
+
+  document.getElementById("confirmOverlay").classList.add("open");
+}
+
+function closeConfirm() {
+  document.getElementById("confirmOverlay").classList.remove("open");
+}
+
+async function applyWeights() {
+  const btn = document.getElementById("applyBtn");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/admin/api/watches/weights", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ weights: pending }),
+    });
+    if (!res.ok) { alert("Could not save those changes."); return; }
+    pending = {};
+    closeConfirm();
+    renderSaveBar();
+    await loadWatches();
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function renderBudget(rows) {

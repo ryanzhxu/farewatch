@@ -26,12 +26,24 @@ const split = async () => {
   };
 };
 
-const setWeight = (id: string, weight: unknown) =>
-  worker.fetch(new Request(`${ADMIN}/admin/api/watches/${id}/weight`, {
+// Design V-A: the sliders are moved freely and saved together, so the API
+// takes the whole set at once. One request per slider would leave a half
+// applied split on a dropped connection, with no way to tell which half.
+const saveWeights = (weights: Record<string, unknown>) =>
+  worker.fetch(new Request(`${ADMIN}/admin/api/watches/weights`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ weight }),
+    body: JSON.stringify({ weights }),
   }), env as never);
+
+const previewWeights = (weights: Record<string, unknown>) =>
+  worker.fetch(new Request(`${ADMIN}/admin/api/watches/weights/preview`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ weights }),
+  }), env as never);
+
+const setWeight = (id: string, weight: unknown) => saveWeights({ [id]: weight });
 
 describe("what the slider needs to know", () => {
   it("reports a whole day, not one tick", async () => {
@@ -152,18 +164,18 @@ describe("the slider responds", () => {
     return res.text();
   };
 
-  it("updates its own figure while the thumb is moving", async () => {
+  it("responds while the thumb is moving", async () => {
     const html = await page();
-    // oninput, not just onchange: onchange alone fires on release, so the
-    // number sits still for the whole drag.
-    expect(html).toMatch(/oninput="[^"]*previewWeight/);
+    // oninput, not onchange: onchange fires on release, so the card would
+    // sit unchanged for the whole drag.
+    expect(html).toMatch(/oninput="[^"]*stageWeight/);
   });
 
-  it("redraws every card after a change, not just the one touched", async () => {
+  it("redraws every card once changes are applied, not just the one touched", async () => {
     const html = await page();
     const js = html.slice(html.indexOf("<script>"), html.lastIndexOf("</script>"));
-    const fn = js.slice(js.indexOf("async function setWeight"));
-    expect(fn.slice(0, 600)).toContain("loadWatches()");
+    const fn = js.slice(js.indexOf("async function applyWeights"));
+    expect(fn.slice(0, 800)).toContain("loadWatches()");
   });
 
   // The admin form's rows stayed side by side at every width, unlike the
@@ -239,5 +251,86 @@ describe("the new-watch form", () => {
     const css = (await page()).slice(0, 20000);
     expect(css).toContain("env(safe-area-inset-right)");
     expect(css).toContain("env(safe-area-inset-left)");
+  });
+});
+
+// Design V-A, chosen 2026-12-09. Writing on finger-up meant a stray touch
+// silently changed how much of the day a subscriber gets, with no moment at
+// which you could see what you were about to do.
+describe("saving a set of changes", () => {
+  it("shows what the split would become, without writing anything", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+    const b = insertWatch(db, { id: "w-b", pool_type: null });
+    const before = (await split()).budgetSplit;
+
+    const res = await previewWeights({ [a]: 6 });
+    const preview = (await res.json() as { budgetSplit: typeof before }).budgetSplit;
+
+    expect(res.status).toBe(200);
+    const at = (rows: typeof before, id: string) => rows.find((r) => r.id === id)!.callsPerDay;
+    expect(at(preview, a)).toBeGreaterThan(at(before, a));
+    // and the database is untouched
+    const row = db.sqlite.prepare("SELECT priority_weight p FROM watches WHERE id = ?")
+      .get(a) as { p: number };
+    expect(row.p).toBe(1);
+    expect(b).toBeTruthy();
+  });
+
+  it("saves every change in one go", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+    const b = insertWatch(db, { id: "w-b" });
+
+    expect((await saveWeights({ [a]: 5, [b]: 3 })).status).toBe(200);
+
+    const rows = db.sqlite.prepare("SELECT id, priority_weight p FROM watches ORDER BY id")
+      .all() as { id: string; p: number }[];
+    expect(rows.map((r) => r.p)).toEqual([5, 3]);
+  });
+
+  // Half a split applied is worse than none: the numbers on screen would
+  // describe neither what was asked for nor what is stored.
+  it("writes nothing at all if any one of them is wrong", async () => {
+    const a = insertWatch(db, { id: "w-a" });
+    const b = insertWatch(db, { id: "w-b" });
+
+    const res = await saveWeights({ [a]: 5, [b]: 99 });
+
+    expect(res.status).toBe(400);
+    const rows = db.sqlite.prepare("SELECT priority_weight p FROM watches").all() as { p: number }[];
+    expect(rows.every((r) => r.p === 1)).toBe(true);
+  });
+
+  it("needs the password", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN}/admin/api/watches/weights`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ weights: { x: 2 } }),
+    }), env as never);
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("the save bar", () => {
+  const page = async () =>
+    (await worker.fetch(new Request(`${ADMIN}/`, { headers: auth }), env as never)).text();
+
+  it("exists, hidden, with a way to abandon the changes", async () => {
+    const html = await page();
+    expect(html).toMatch(/id="savebar"[^>]*hidden/);
+    expect(html).toContain("discardWeights");
+  });
+
+  it("no longer writes when the thumb is released", async () => {
+    const html = await page();
+    const at = html.indexOf('class="weight"');
+    const slider = html.slice(at - 200, at + 400);
+
+    expect(slider).not.toContain("setWeight(");
+    expect(slider).toContain("stageWeight");
+  });
+
+  it("confirms in calls a day, not in weights", async () => {
+    const html = await page();
+    expect(html).toContain("Apply these changes?");
+    expect(html).toMatch(/\/day/);
   });
 });
