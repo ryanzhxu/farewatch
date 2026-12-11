@@ -156,6 +156,35 @@ function randomRef(): string {
     .map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
+/**
+ * A reference nothing else is using.
+ *
+ * Four hex characters is 65,536 values and the column is UNIQUE, so the
+ * chance of a clash on any insert is the number of existing rows over 65,536
+ * -- small, never zero, and growing with the table. Without this, that clash
+ * is not a cosmetic nuisance: the INSERT throws, and approving a request
+ * fails with a database error for no reason the operator can see.
+ *
+ * Checked rather than caught, because the insert that would fail also writes
+ * the client and the token, and D1 has no transaction to roll those back.
+ */
+async function unusedRef(env: Env, table: "watches" | "clients"): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const ref = randomRef();
+    const clash = await env.DB.prepare(
+      table === "watches"
+        ? `SELECT 1 FROM watches WHERE public_ref = ?`
+        : `SELECT 1 FROM clients WHERE public_ref = ?`
+    )
+      .bind(ref)
+      .first();
+    if (!clash) return ref;
+  }
+  // Eight clashes in a row means the space is genuinely crowded, not that we
+  // were unlucky. Saying so beats looping forever.
+  throw new Error("could not find an unused public_ref after 8 attempts");
+}
+
 // A client is a person, not a row: two searches from the same address share
 // one. Matching is on a normalised address because case and padding would
 // otherwise split one human into several.
@@ -169,7 +198,7 @@ async function findOrCreateClient(env: Env, email: string | null): Promise<numbe
     try {
       await env.DB.prepare(
         `INSERT INTO clients (public_ref, email, email_normalised, created_at) VALUES (?, ?, ?, ?)`
-      ).bind(randomRef(), email, normalised, new Date().toISOString()).run();
+      ).bind(await unusedRef(env, "clients"), email, normalised, new Date().toISOString()).run();
       break;
     } catch {
       // Either the ref collided (retry with a new one) or another write won
@@ -212,7 +241,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       input.reportEverySearch ? 1 : 0,
       crypto.randomUUID().replace(/-/g, ""),
       clientId,
-      randomRef(),
+      await unusedRef(env, "watches"),
       toCurrency(input.currency),
       now,
       now
