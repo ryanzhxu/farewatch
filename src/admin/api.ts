@@ -5,7 +5,7 @@ import { runWatchOnce } from "../jobs/watchRunner";
 import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { sweepCallCost } from "../jobs/calendarPlan";
 import { CALENDAR_SCREENING_ENABLED, CRON_HOURS, tickIndexForHour, CALLS_PER_ACCOUNT_PER_DAY, SERPAPI_ACCOUNT_COUNT } from "../config";
-import { listAllWatches, createWatch, updateWatch, setWatchActive, setWatchWeight, setWatchMaxCallsPerDay, MAX_PRIORITY_WEIGHT, deleteWatch, type WatchInput } from "../lib/watches";
+import { listAllWatches, getWatch, createWatch, updateWatch, setWatchActive, setWatchWeight, setWatchMaxCallsPerDay, MAX_PRIORITY_WEIGHT, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
 import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "../lib/requests";
 import { CALLS_PER_TICK } from "../config";
@@ -101,6 +101,12 @@ function parseWatchInput(body: any): WatchInput | string {
     // default here would reset a EUR watch to dollars every time the owner
     // edited anything else about it. updateWatch keeps the stored value.
     currency: body.currency === undefined ? undefined : toCurrency(body.currency),
+    // Carried through at all, which they were not before: the admin form has
+    // no inputs for them, so every save wrote the defaults over whatever was
+    // stored -- a one-way watch silently became a return.
+    tripType: body.tripType === "one_way" ? "one_way" : "return",
+    tripLengthMin: body.tripLengthMin == null ? null : Number(body.tripLengthMin),
+    tripLengthMax: body.tripLengthMax == null ? null : Number(body.tripLengthMax),
     recipientEmail: body.recipientEmail,
     bccEmail: body.bccEmail,
     priorityWeight: body.priorityWeight,
@@ -336,9 +342,26 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     const action = idMatch[3];
 
     if (!action && request.method === "PUT") {
-      const body = await request.json();
+      const body = (await request.json()) as Record<string, unknown>;
       const input = parseWatchInput(body);
       if (typeof input === "string") return badRequest(input);
+
+      // An editing form only carries the fields it shows. The admin form has
+      // never had trip-length or trip-type inputs, and since 2026-12-09 it
+      // has not had a name either -- so a plain save was quietly writing null
+      // over all three. In production that turned a one-way watch into a
+      // return and took it from 6 calls a sweep to over a thousand.
+      //
+      // Absent means "leave it"; an explicit null still clears it.
+      const existing = await getWatch(env, id);
+      if (existing) {
+        if (!("name" in body)) input.name = existing.name;
+        if (!("tripType" in body)) input.tripType = existing.tripType;
+        if (!("tripLengthMin" in body)) input.tripLengthMin = existing.tripLengthMin;
+        if (!("tripLengthMax" in body)) input.tripLengthMax = existing.tripLengthMax;
+        if (!("currency" in body)) input.currency = undefined;
+      }
+
       await updateWatch(env, id, input);
       return jsonResponse({ ok: true });
     }
