@@ -30,6 +30,9 @@ export function renderAdminPage(): string {
     --tint: #DFF3EC; --tint-ink: #0A7D5C;
     /* Mint dark enough for TEXT: the accent is 2.37:1 on white and fails AA. */
     --mint-ink: #097050;
+    /* Amber for a staged, unsaved change. Matches the public pages rather
+       than inventing a second warning colour. */
+    --warn: #B4531F; --warn-bg: #FCEFE4;
   }
   * { box-sizing: border-box; }
   body {
@@ -582,14 +585,11 @@ function stateOf(w) {
 function budgetBlock(id) {
   const b = budgetById[id];
   if (!b) return "";
-  const days = b.daysPerSweep;
-  const refresh = !days ? "never refreshes"
-    : days <= 1.05 ? "full refresh daily"
-    : "full refresh every " + days.toFixed(1) + " days";
+  const refresh = refreshText(b.daysPerSweep);
   // A ceiling is a decision, not a squeeze, and the note has to say which.
 
   return \`
-      <div class="budget">
+      <div class="budget" data-budget="\${id}">
         <div class="budget-top">
           <span class="budget-label">SEARCHES A DAY</span>
           <span class="budget-value">\${b.callsPerDay}/day</span>
@@ -629,13 +629,66 @@ function stageWeight(id, input) {
   else pending[id] = weight;
 
   input.classList.toggle("pending", id in pending);
-  const value = input.closest(".budget").querySelector(".budget-value");
-  const was = (budgetById[id] || {}).callsPerDay;
-  // The day figure cannot be recomputed here -- one slider moves every other
-  // watch -- so it shows the priority being chosen until the server is asked.
-  value.textContent = id in pending ? was + "/day · priority " + weight : was + "/day";
-  value.classList.toggle("staged", id in pending);
   renderSaveBar();
+  schedulePreview();
+}
+
+/**
+ * What the whole fleet would look like, asked for while the thumb is moving.
+ *
+ * The figures cannot be worked out here -- one slider moves every other
+ * watch's share, and only the allocator knows by how much -- so the server is
+ * asked. Debounced because a drag fires on every pixel, and sequenced because
+ * a slow answer must not overwrite a newer one.
+ */
+let previewTimer = null;
+let previewSeq = 0;
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(runPreview, 180);
+}
+
+async function runPreview() {
+  const mine = ++previewSeq;
+  if (!Object.keys(pending).length && !Object.keys(pendingCaps).length) {
+    paintBudget(Object.values(budgetById), false);
+    return;
+  }
+  const res = await fetch("/admin/api/watches/budget/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weights: pending, caps: pendingCaps }),
+  }).catch(() => null);
+  if (!res || !res.ok || mine !== previewSeq) return;
+
+  const { budgetSplit } = await res.json();
+  paintBudget(budgetSplit, true);
+}
+
+/**
+ * Writes the figures into the cards in place.
+ *
+ * Deliberately not a re-render: rebuilding the cards would replace the very
+ * slider under the finger and the drag would stop dead.
+ */
+function paintBudget(rows, staged) {
+  for (const r of rows) {
+    const block = document.querySelector('[data-budget="' + r.id + '"]');
+    if (!block) continue;
+    const value = block.querySelector(".budget-value");
+    value.textContent = r.callsPerDay + "/day";
+    value.classList.toggle("staged", staged);
+    const note = block.querySelector(".budget-note > span");
+    if (note) note.textContent = "wants " + r.wantsPerDay + "/day · " + refreshText(r.daysPerSweep);
+  }
+  renderDayBar(rows);
+}
+
+function refreshText(days) {
+  if (!days) return "never refreshes";
+  if (days <= 1.05) return "full refresh daily";
+  return "full refresh every " + days.toFixed(1) + " days";
 }
 
 // A ceiling the owner typed is staged exactly as a slider is. An empty
@@ -651,6 +704,7 @@ function stageCap(id, input) {
 
   input.classList.toggle("pending", id in pendingCaps);
   renderSaveBar();
+  schedulePreview();
 }
 
 function renderSaveBar() {
@@ -664,6 +718,7 @@ function renderSaveBar() {
 function discardWeights() {
   pending = {};
   pendingCaps = {};
+  previewSeq++;            // abandon any answer still in flight
   renderSaveBar();
   loadWatches();
 }
