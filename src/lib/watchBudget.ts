@@ -138,68 +138,71 @@ export function allocateCallsPerTick(
   // tick. A watch owed 0.43 a tick is owed 3.0 by the seventh and overtakes
   // watches that have just been paid, so the small ones surface on their own
   // instead of being permanently outranked.
-  // `exact` is now a whole day's calls. A tick takes the slice between where
-  // the running total stood at the last tick and where it stands at this one,
-  // which keeps the day's proportions whatever the rounding does to any
-  // single tick.
-  const share = (n: { id: string }, ticks: number) => (exact[n.id] * ticks) / TICKS_PER_DAY;
+  // There is deliberately no floor of one call a day. One was written while
+  // chasing the starvation below, and removing it changes nothing -- not for
+  // the live fleet, and not for a one-call watch sitting beside two that want
+  // two hundred each. The timetable already gives every watch its whole-number
+  // share, and a rule that never fires is a rule nobody can reason about.
+
+  // From here the day's fractional plan becomes actual calls on actual ticks.
+  //
+  // This used to round per tick and then patch the total up or down, which
+  // never stopped producing starvation: whoever sat at the bottom of the
+  // rounding order lost their call, and for a watch whose whole day is one
+  // call that meant losing the day. Three successive patches each fixed one
+  // shape and broke another.
+  //
+  // So the day is turned into whole calls FIRST, and those calls are then
+  // laid out on a timetable of exactly callsPerTick slots per tick. Every
+  // slot is filled and every watch appears exactly as often as its day plan
+  // says, so a tick cannot overspend and a watch cannot be rounded away.
+
+  // Largest remainder, so the whole numbers still add up to the day.
+  const dayPlan: Record<string, number> = {};
+  let planned = 0;
+  for (const n of need) {
+    dayPlan[n.id] = Math.floor(exact[n.id]);
+    planned += dayPlan[n.id];
+  }
+  const byRemainder = [...need].sort(
+    (a, b) => (exact[b.id] % 1) - (exact[a.id] % 1) || b.weight - a.weight
+  );
+  for (let i = 0; planned < dailyBudget && i < byRemainder.length; i++) {
+    const n = byRemainder[i];
+    // The ceiling is checked here as well as in `need`. Reasoning that it
+    // was redundant -- exact is already capped, so its floor must be too --
+    // missed that a remainder is handed out whenever the day is short, even
+    // to a watch whose remainder is zero. Removing this line broke two
+    // ceiling tests.
+    if (dayPlan[n.id] + 1 > n.ceiling) continue;
+    dayPlan[n.id] += 1;
+    planned += 1;
+  }
+
+  // The timetable. Each watch's calls are spread evenly across the day
+  // rather than bunched, so a watch with two calls gets one early and one
+  // late instead of both in the same tick.
+  const slots: (string | null)[] = new Array(dailyBudget).fill(null);
+  const order = [...need].sort(
+    (a, b) => dayPlan[b.id] - dayPlan[a.id] || (a.id < b.id ? -1 : 1)
+  );
+  for (const n of order) {
+    const count = dayPlan[n.id];
+    for (let j = 0; j < count; j++) {
+      const wanted = Math.floor(((j + 0.5) * dailyBudget) / count);
+      for (let step = 0; step < dailyBudget; step++) {
+        const at = (wanted + step) % dailyBudget;
+        if (slots[at] === null) { slots[at] = n.id; break; }
+      }
+    }
+  }
 
   const allocation: Record<string, number> = {};
-  let allocated = 0;
-  for (const n of need) {
-    allocation[n.id] = Math.max(0, Math.floor(share(n, tickIndex + 1)) - Math.floor(share(n, tickIndex)));
-    allocated += allocation[n.id];
-  }
-
-  // Cumulative, not per-tick: the fraction of a call this watch has built up
-  // across the day so far. Replacing this with the within-tick fraction makes
-  // the ordering constant again and the smallest watch stops being served --
-  // caught by "serves the smallest watch on the real schedule".
-  const residual = (n: { id: string }) =>
-    share(n, tickIndex + 1) - Math.floor(share(n, tickIndex + 1));
-  // The last tie-break rotates with the tick. Without it, watches with
-  // identical shares -- the ordinary case when nobody's slider has been
-  // touched -- settle in array order every single time, and the ones at the
-  // end of the list are the ones that always give the call back.
-  // Strides by the size of a tick, not by one. Advancing a single place per
-  // tick only walks seven positions of the day, so with twelve watches the
-  // back half of the list was reached far less often than the front and the
-  // day came out triangular -- 1/2/3/4/5/6/6/5/4/3/2/1 for watches that
-  // should each have had three or four.
-  // A stride that divides the list exactly lands on the same place every
-  // tick -- six calls across six watches never rotated at all, which left one
-  // of five equally-weighted watches on a single call for the day. Falling
-  // back to one guarantees the walk actually moves.
-  const stride = Math.max(1, Math.round(callsPerTick));
-  const step = need.length > 0 && stride % need.length === 0 ? 1 : stride;
-  const rotation = need.length > 0
-    ? (((tickIndex * step) % need.length) + need.length) % need.length
-    : 0;
-  const turn = (id: string) =>
-    (need.findIndex((n) => n.id === id) - rotation + need.length) % need.length;
-  const byResidual = [...need].sort(
-    (a, b) => residual(b) - residual(a) || b.weight - a.weight || turn(a.id) - turn(b.id)
-  );
-
-  // Neither fix-up touches a watch the owner capped. Its day plan already
-  // sums to exactly the ceiling, so adding would break the promise and
-  // removing would quietly give it less than was asked for -- which is how
-  // "3 a day" came out as 2. Uncapped watches absorb the rounding instead,
-  // and if every watch is capped the remainder simply goes unspent, which is
-  // the correct reading of capping everything.
-  const flexible = byResidual.filter((n) => !n.binding);
-  for (let i = 0; allocated < callsPerTick && i < flexible.length; i++) {
-    const n = flexible[i];
-    // Even a non-binding ceiling is still a ceiling.
-    if (Math.floor(share(n, tickIndex + 1)) + 1 > n.ceiling) continue;
-    allocation[n.id] += 1;
-    allocated += 1;
-  }
-  for (let i = flexible.length - 1; allocated > callsPerTick && i >= 0; i--) {
-    const n = flexible[i];
-    if (allocation[n.id] <= 0) continue;
-    allocation[n.id] -= 1;
-    allocated -= 1;
+  for (const n of need) allocation[n.id] = 0;
+  const from = tickIndex * callsPerTick;
+  for (let i = from; i < from + callsPerTick && i < slots.length; i++) {
+    const id = slots[i];
+    if (id !== null) allocation[id] += 1;
   }
 
   return allocation;

@@ -393,3 +393,89 @@ describe("a hard ceiling on one watch", () => {
     expect(Object.values(capped).reduce((s, n) => s + n, 0)).toBeLessThanOrEqual(6 * CRON_HOURS.length);
   });
 });
+
+/**
+ * Found in production on 2026-12-11, with eleven watches live.
+ *
+ * Four small one-way legs -- each wanting one or two calls a day -- were
+ * allocated nothing at all, every tick, all day, while the admin page showed
+ * them Active. The rotating tie-break fixed the case where watches are alike;
+ * this is the case where a few tiny ones sit beside several large ones, and
+ * the large ones' whole-number slices consume every tick before the small
+ * ones' fractions ever round up.
+ *
+ * The guarantee is per DAY and deliberately modest: one call. A watch wanting
+ * one call a day and getting one is complete; a watch wanting sixteen and
+ * getting one is slow, which is an honest answer to an oversubscribed budget.
+ * Nothing is an honest answer to neither.
+ */
+describe("a few small watches beside several large ones", () => {
+  const FLEET = [
+    w("chinaNY", 6, 15), w("gz", 3, 9), w("hunt", 5, 6), w("us", 4, 4),
+    w("fun", 5, 3), { ...w("shlok", 1, 7), maxPerDay: 3 },
+    { ...w("ruther", 1, 16), maxPerDay: 1 },
+    w("jpA", 3, 2), w("jpB1", 3, 1), w("jpB2", 3, 1), w("jpC", 3, 1),
+  ];
+
+  const day = (watches: typeof FLEET) => {
+    const total: Record<string, number> = {};
+    for (const x of watches) total[x.id] = 0;
+    for (const hour of CRON_HOURS) {
+      const a = allocateCallsPerTick(watches, 6, tickIndexForHour(hour));
+      for (const [id, n] of Object.entries(a)) total[id] += n;
+    }
+    return total;
+  };
+
+  it("searches every one of them at least once a day", () => {
+    const got = day(FLEET);
+    const starved = Object.entries(got).filter(([, n]) => n === 0).map(([id]) => id);
+    expect(starved).toEqual([]);
+  });
+
+  it("still spends the whole day", () => {
+    const got = day(FLEET);
+    expect(Object.values(got).reduce((s, n) => s + n, 0)).toBe(6 * CRON_HOURS.length);
+  });
+
+  // A ceiling is a maximum, not a promise of delivery: at weight 1 among
+  // eleven watches, shlok is squeezed below its cap and that is correct.
+  it("still honours a ceiling as a maximum", () => {
+    const got = day(FLEET);
+    expect(got.ruther).toBeLessThanOrEqual(1);
+    expect(got.shlok).toBeLessThanOrEqual(3);
+  });
+
+  it("still gives the heaviest watch the most", () => {
+    const got = day(FLEET);
+    expect(got.chinaNY).toBeGreaterThan(got.jpA);
+  });
+
+  // Below one call per watch per day there is nothing to promise.
+  it("says nothing it cannot keep when there are more watches than calls", () => {
+    const many = Array.from({ length: 50 }, (_, i) => w(`w${i}`, 1, 4));
+    const got = day(many);
+    expect(Object.values(got).reduce((s, n) => s + n, 0)).toBe(6 * CRON_HOURS.length);
+  });
+});
+
+// Spreading is the point of a timetable rather than a queue: a watch with
+// several calls a day should check morning and evening, not fire them all
+// into one tick and then go quiet for twenty hours.
+describe("when in the day a watch's calls happen", () => {
+  it("does not bunch one watch's day into a single tick", () => {
+    const watches = [w("big", 6, 14), w("small", 1, 7)];
+    const ticksUsed = CRON_HOURS.filter((hour) =>
+      (allocateCallsPerTick(watches, 6, tickIndexForHour(hour)).big ?? 0) > 0);
+
+    expect(ticksUsed.length).toBeGreaterThan(1);
+  });
+
+  it("spreads a two-call day across two different ticks", () => {
+    const watches = [w("tiny", 3, 2), w("big", 3, 40)];
+    const ticksUsed = CRON_HOURS.filter((hour) =>
+      (allocateCallsPerTick(watches, 6, tickIndexForHour(hour)).tiny ?? 0) > 0);
+
+    expect(ticksUsed.length).toBe(2);
+  });
+});
