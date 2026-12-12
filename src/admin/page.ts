@@ -62,6 +62,16 @@ export function renderAdminPage(): string {
   button.primary:hover { filter: brightness(.95); }
   button.danger:hover { background: #FDECEC; border-color: #E8112D; color: #B00C22; }
 
+  /* A destructive click arms in place rather than popping a browser confirm()
+     dialog, which looks nothing like the rest of the app. Reverts on its own
+     if the second click never comes, so an armed button cannot linger
+     indefinitely as a trap for the next careless click nearby. */
+  .confirm-inline { display: inline-flex; align-items: center; gap: 6px; }
+  .confirm-inline .confirm-yes { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); font-weight: 700; }
+  .confirm-inline .confirm-yes:hover { filter: brightness(.97); }
+  .confirm-inline .confirm-no { border-color: transparent; background: none; color: var(--muted); }
+  .confirm-inline .confirm-no:hover { background: none; border-color: transparent; text-decoration: underline; }
+
   /* Compact card: route and cap share the top line, so the cap costs no
      dedicated column -- four lines per card, nothing decorative. */
   .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
@@ -174,12 +184,12 @@ export function renderAdminPage(): string {
      viewport-fit=cover, which lets an installed app run under the rounded
      corners. Without it the inputs sit flush against the glass on a phone --
      invisible in a desktop emulator, obvious in the hand. */
-  #sheet { background: var(--surface); border-radius: 18px; max-height: 90vh;
+  #sheet { background: var(--surface); border-radius: 28px; max-height: 90vh;
            width: 520px; max-width: 100%; overflow-y: auto;
            padding: 22px calc(22px + env(safe-area-inset-right)) 22px calc(22px + env(safe-area-inset-left)); }
   @media (max-width: 560px) {
     #overlay { align-items: flex-end; padding: 0; }
-    #sheet { border-radius: 18px 18px 0 0; max-height: 92vh; width: 100%; }
+    #sheet { border-radius: 28px 28px 0 0; max-height: 92vh; width: 100%; }
     /* Paired fields stack, as the public form's have always done. Side by
        side, a date input and its calendar button get about 160px on a phone
        and the placeholder alone fills it. */
@@ -272,6 +282,13 @@ export function renderAdminPage(): string {
     </div>
     <div class="daybar-track"><div class="daybar-fill" id="dayFill"></div></div>
   </div>
+
+  <!-- Overrides every watch's own reportEverySearch, present and future:
+       "on" means every search run anywhere emails the owner, deal or not. -->
+  <label class="inline" style="margin:4px 0 16px;">
+    <input type="checkbox" id="watchAllFlights" onchange="toggleWatchAllFlights(this.checked)">
+    Watch all flights — email me after every search, for every watch, regardless of its own report setting
+  </label>
   <div class="cards" id="cards"></div>
 
   <!-- Design V-A. Appears only while something is pending; nothing a slider
@@ -512,11 +529,16 @@ async function loadRequests() {
 // Delegated rather than inline onclick, for the same reason.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-req]");
-  if (btn) decide(btn.dataset.req, btn.dataset.act);
+  if (!btn) return;
+  const id = btn.dataset.req, action = btn.dataset.act;
+  // Approving starts spending SerpApi budget immediately, so it arms like a
+  // destructive action; rejecting a request costs nothing and needs no
+  // second click.
+  if (action === "approve") arm(btn, "Really approve?", () => decide(id, action));
+  else decide(id, action);
 });
 
 async function decide(id, action) {
-  if (action === "approve" && !confirm("Approve this request? It starts spending SerpApi budget immediately.")) return;
   const res = await fetch("/admin/api/requests/" + id + "/" + action, { method: "POST" });
   if (!res.ok) { alert((await res.json()).error || "failed"); return; }
   await loadRequests();
@@ -559,7 +581,7 @@ function renderCards(rows) {
         <span class="spacer"></span>
         <button onclick="stop(event); pauseResume('\${w.id}', \${!w.active})">\${w.active ? "Pause" : "Resume"}</button>
         <button onclick="stop(event); runNow('\${w.id}')">Run now</button>
-        <button class="danger" onclick="stop(event); deleteWatchRow('\${w.id}')">Delete</button>
+        <button class="danger" onclick="stop(event); arm(this, 'Really delete?', () => deleteWatchRow('\${w.id}'))">Delete</button>
       </div>
       \${w.clientRef && w.searchRef
         ? \`<div class="refbar"><span class="ref">C·\${esc(w.clientRef)} / S·\${esc(w.searchRef)}</span></div>\`
@@ -570,6 +592,26 @@ function renderCards(rows) {
 // Buttons live inside a card that is itself a button. Without this, pausing a
 // watch would also open its editor.
 function stop(e) { e.stopPropagation(); }
+
+// Replaces a destructive button with "Really <x>? / Cancel" in place, rather
+// than a browser confirm() dialog that looks nothing like the rest of the
+// app. Reverts on its own after a few seconds if the second click never
+// comes, so an armed button cannot sit there as a trap for a later click.
+const ARM_MS = 4000;
+function arm(btn, confirmText, run) {
+  const wrap = document.createElement("span");
+  wrap.className = "confirm-inline";
+  wrap.innerHTML =
+    "<button type='button' class='confirm-yes'>" + confirmText + "</button>" +
+    "<button type='button' class='confirm-no'>Cancel</button>";
+  btn.replaceWith(wrap);
+
+  const timer = setTimeout(revert, ARM_MS);
+  function revert() { clearTimeout(timer); wrap.replaceWith(btn); }
+
+  wrap.querySelector(".confirm-yes").addEventListener("click", (e) => { stop(e); clearTimeout(timer); run(); });
+  wrap.querySelector(".confirm-no").addEventListener("click", (e) => { stop(e); revert(); });
+}
 
 // "Paused" and "Expired" are both inactive, and the difference matters: one
 // was a decision, the other is just a date that went by. Derived rather than
@@ -894,9 +936,21 @@ async function runNow(id) {
   loadWatches();
 }
 async function deleteWatchRow(id) {
-  if (!confirm("Delete this watch?")) return;
   await fetch("/admin/api/watches/" + id, { method: "DELETE" });
   loadWatches();
+}
+
+async function loadSettings() {
+  const res = await fetch("/admin/api/settings");
+  const { watchAllFlights } = await res.json();
+  document.getElementById("watchAllFlights").checked = watchAllFlights;
+}
+async function toggleWatchAllFlights(checked) {
+  await fetch("/admin/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ watchAllFlights: checked }),
+  });
 }
 
 attachPicker(document.getElementById("origin"));
@@ -904,6 +958,7 @@ document.getElementById("watchForm").addEventListener("submit", submitForm);
 document.getElementById("overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeForm(); });
 loadWatches();
 loadRequests();
+loadSettings();
 </script>
 </body>
 </html>`;
