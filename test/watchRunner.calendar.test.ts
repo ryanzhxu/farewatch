@@ -181,10 +181,15 @@ describe("runWatchOnce with screening enabled", () => {
     expect((net.emails[0] as { html: string }).html).toContain("Calendar screened");
   });
 
-  it("logs one price_checks row, not one per screened date pair", async () => {
+  it("logs one priced row and one screen note, not one per screened date pair", async () => {
     // Writing all eight screened points would redefine getRollingMedian from
     // "cheapest for this date pair" to "lowest in the window" and corrupt
     // medianThresholdPct alerting for every watch that reads it.
+    //
+    // Since 2026-12-12 the sweep also notes the cheapest price the screen
+    // SAW, so a watch whose cap is far from the market leaves a trace. That
+    // is one extra row per sweep, under its own job_type, and the median
+    // query excludes it -- see test/screenObservations.test.ts.
     const id = insertWatch(db);
     const net = stubNetwork({
       calendar: () => calendarPrices(9, (d) => (d === "2026-12-26" ? 444 : 100)),
@@ -194,9 +199,15 @@ describe("runWatchOnce with screening enabled", () => {
 
     await runWatchOnce(env as never, id);
 
-    const rows = db.sqlite.prepare("SELECT origin, destination, date_out, date_in, price FROM price_checks").all();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ date_out: "2026-12-26", date_in: "2027-01-04", price: 444 });
+    const priced = db.sqlite.prepare(
+      "SELECT date_out, date_in, price FROM price_checks WHERE job_type != 'screen'").all();
+    const screened = db.sqlite.prepare(
+      "SELECT price FROM price_checks WHERE job_type = 'screen'").all();
+
+    expect(priced).toHaveLength(1);
+    expect(priced[0]).toMatchObject({ date_out: "2026-12-26", date_in: "2027-01-04", price: 444 });
+    // One note for the whole window, not one per date.
+    expect(screened).toHaveLength(1);
   });
 
   it("keeps a single-date watch on the direct path even while enabled", async () => {

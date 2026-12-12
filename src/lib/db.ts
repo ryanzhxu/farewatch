@@ -1,6 +1,48 @@
 import type { Env } from "../env";
 import type { FlightOffer, PriceInsights } from "../types";
 
+/**
+ * Marks a row as "the cheapest the calendar screen saw", not "a fare we
+ * priced". Its own job_type rather than its own table: the shape is
+ * identical, the retention is identical, and a migration for a column that
+ * already exists would be ceremony.
+ */
+export const SCREEN_JOB_TYPE = "screen";
+
+/**
+ * Writes down what a calendar screen found, even when nothing was worth
+ * confirming.
+ *
+ * Without this a watch whose cap sits far from the market spends a call
+ * every sweep and leaves no trace: on 2026-12-12 the newest YVR-HKG price
+ * stored was two months old while the route was being screened daily, so
+ * there was no way to tell a cap that was nearly right from one that was
+ * hopeless.
+ *
+ * Deliberately NOT counted by getRollingMedian -- see the query there. A
+ * screen reports the cheapest date in a window; a median built from those
+ * would mean "the best price" rather than "the usual price", and every real
+ * deal would look ordinary against it.
+ */
+export async function logScreenObservation(
+  env: Env,
+  origin: string,
+  destination: string,
+  dateOut: string,
+  dateIn: string | undefined,
+  price: number,
+  currency: string
+): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO price_checks (job_type, origin, destination, date_out, date_in, source,
+       flight_numbers, price, currency, matched_target, checked_at)
+     VALUES (?, ?, ?, ?, ?, 'serpapi-calendar', NULL, ?, ?, 0, ?)`
+  )
+    .bind(SCREEN_JOB_TYPE, origin, destination, dateOut, dateIn ?? null, price, currency,
+          new Date().toISOString())
+    .run();
+}
+
 export async function logPriceCheck(
   env: Env,
   jobType: string,
@@ -63,7 +105,10 @@ export async function getRollingMedian(
 ): Promise<number | null> {
   const since = new Date(Date.now() - sinceDays * 86400000).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT price FROM price_checks WHERE origin = ? AND destination = ? AND currency = ? AND checked_at >= ? ORDER BY price`
+    `SELECT price FROM price_checks
+       WHERE origin = ? AND destination = ? AND currency = ? AND checked_at >= ?
+         AND job_type != '${SCREEN_JOB_TYPE}'
+       ORDER BY price`
   )
     .bind(origin, destination, currency, since)
     .all<{ price: number }>();
