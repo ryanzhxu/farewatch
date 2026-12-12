@@ -20,6 +20,7 @@ export interface WatchInput {
   maxPriceCad: number;
   /** The code SerpApi is asked to quote in. Defaults to CAD. */
   currency?: string;
+  alwaysLink?: boolean;
   recipientEmail?: string;
   bccEmail?: string;
   priorityWeight: number;
@@ -61,6 +62,7 @@ interface WatchRow {
   client_id: number | null;
   currency: string | null;
   max_calls_per_day: number | null;
+  always_link: number | null;
 }
 
 export type Watch = NormalizedWatch & {
@@ -86,6 +88,8 @@ export type Watch = NormalizedWatch & {
   clientId: number | null;
   /** Absolute ceiling on calls a day. Null means the slider alone decides. */
   maxCallsPerDay: number | null;
+  /** Show the flight link on this watch's emails even when it is not a deal. */
+  alwaysLink: boolean;
 };
 
 function destinationsColumn(input: WatchInput): string {
@@ -130,6 +134,7 @@ function normalizeRow(row: WatchRow): Watch {
     clientId: row.client_id ?? null,
     currency: row.currency ?? DEFAULT_CURRENCY,
     maxCallsPerDay: row.max_calls_per_day ?? null,
+    alwaysLink: row.always_link === 1,
   };
 }
 
@@ -215,8 +220,8 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
   const now = new Date().toISOString();
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, trip_type, trip_length_min, trip_length_max, report_every_search, unsubscribe_token, client_id, public_ref, currency, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO watches (id, name, origin, destination_type, destinations, depart_start, depart_end, return_start, return_end, max_price_cad, recipient_email, bcc_email, priority_weight, active, require_saturday_arrival, median_threshold_pct, pool_type, trip_type, trip_length_min, trip_length_max, report_every_search, always_link, unsubscribe_token, client_id, public_ref, currency, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -239,6 +244,7 @@ export async function createWatch(env: Env, input: WatchInput): Promise<string> 
       input.tripLengthMin ?? null,
       input.tripLengthMax ?? null,
       input.reportEverySearch ? 1 : 0,
+      input.alwaysLink ? 1 : 0,
       crypto.randomUUID().replace(/-/g, ""),
       clientId,
       await unusedRef(env, "watches"),
@@ -278,7 +284,7 @@ export async function setWatchWeight(env: Env, id: string, weight: number): Prom
 export async function updateWatch(env: Env, id: string, input: WatchInput): Promise<void> {
   const clientId = await findOrCreateClient(env, input.recipientEmail ?? null);
   await env.DB.prepare(
-    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, trip_type = ?, trip_length_min = ?, trip_length_max = ?, report_every_search = ?, client_id = ?, currency = COALESCE(?, currency), updated_at = ?
+    `UPDATE watches SET name = ?, origin = ?, destination_type = ?, destinations = ?, depart_start = ?, depart_end = ?, return_start = ?, return_end = ?, max_price_cad = ?, recipient_email = ?, bcc_email = ?, priority_weight = ?, require_saturday_arrival = ?, median_threshold_pct = ?, pool_type = ?, trip_type = ?, trip_length_min = ?, trip_length_max = ?, report_every_search = ?, always_link = COALESCE(?, always_link), client_id = ?, currency = COALESCE(?, currency), updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -301,6 +307,7 @@ export async function updateWatch(env: Env, id: string, input: WatchInput): Prom
       input.tripLengthMin ?? null,
       input.tripLengthMax ?? null,
       input.reportEverySearch ? 1 : 0,
+      input.alwaysLink === undefined ? null : (input.alwaysLink ? 1 : 0),
       clientId,
       // NULL keeps what is stored -- see the COALESCE above. The admin form
       // does not send a currency, and resetting a EUR watch to dollars

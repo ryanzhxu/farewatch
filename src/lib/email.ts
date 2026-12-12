@@ -15,6 +15,15 @@ export interface AlertEmailFields {
   isDeal: boolean;
   medianPrice?: number;
   note?: string;
+  /**
+   * Show the flight link even when this is not a deal.
+   *
+   * A status report says "the cheapest was $812" and used to give no way to
+   * go and look at it, which is the first thing anyone wants to do on
+   * reading the number. Opt-in per search, because on a watch that reports
+   * every sweep it is a link to a fare nobody wants.
+   */
+  alwaysLink?: boolean;
   /** What the fare is quoted in. Absent means CAD, which is what every
    *  watch was before currencies existed. */
   currency?: string;
@@ -257,6 +266,7 @@ function renderStops(
 
 export function renderAlertEmail(fields: AlertEmailFields): { subject: string; html: string } {
   const {
+    alwaysLink,
     currency: quoteCurrency,
     editUrl,
     passcode,
@@ -388,7 +398,12 @@ export function renderAlertEmail(fields: AlertEmailFields): { subject: string; h
           </td>
         </tr>`;
 
-  const cta = isDeal
+  // A screened sweep that found nothing has no itinerary: its "dates" are the
+  // window that was searched, so linking them as a departure and a return
+  // would offer a 180-day trip nobody asked for. searchWindowTripDays is
+  // exactly the flag for that case.
+  const hasItinerary = searchWindowTripDays === undefined;
+  const cta = isDeal || (alwaysLink && hasItinerary)
     ? `<tr>
         <td style="padding:26px 8px 0 8px;">
           <table role="presentation" cellpadding="0" cellspacing="0" border="0">

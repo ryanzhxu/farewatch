@@ -809,4 +809,43 @@ describe("client/search reference in the footer", () => {
     const { html } = renderAlertEmail({ ...base, ref: "<script>x</script>" });
     expect(html).not.toContain("<script>x</script>");
   });
+
+  /**
+   * The link used to appear only on a deal. A status report would say "the
+   * cheapest was $812" and give no way to go and look at it, which is the
+   * first thing anyone wants to do on reading the number.
+   */
+  describe("the flight link on a non-deal", () => {
+    const report = {
+      jobLabel: "YVR to PEK", origin: "YVR", destination: "PEK",
+      dateOut: "2027-01-04", dateIn: "2027-01-18", price: 812, isDeal: false as const,
+    };
+    const linkFor = (html: string) => /google\.com\/travel\/flights/.test(html);
+
+    it("is absent unless the search asked for it", () => {
+      expect(linkFor(renderAlertEmail(report).html)).toBe(false);
+    });
+
+    it("appears when the search asked for it", () => {
+      const { html } = renderAlertEmail({ ...report, alwaysLink: true });
+      expect(linkFor(html)).toBe(true);
+      expect(html).toContain("2027-01-04");
+    });
+
+    it("is always there on a deal, asked for or not", () => {
+      expect(linkFor(renderAlertEmail({ ...report, isDeal: true }).html)).toBe(true);
+    });
+
+    // A screened sweep that found nothing has no itinerary -- its "dates" are
+    // the window searched. Linking those as a departure and a return would
+    // offer a 180-day trip nobody asked for.
+    it("stays away when there is no date pair to link to", () => {
+      const { html } = renderAlertEmail({
+        ...report, price: undefined, alwaysLink: true,
+        dateOut: "2026-12-10", dateIn: "2027-06-07", searchWindowTripDays: 14,
+        note: "Screened 180 date pairs. Nothing near the cap.",
+      });
+      expect(linkFor(html)).toBe(false);
+    });
+  });
 });

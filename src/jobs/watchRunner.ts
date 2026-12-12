@@ -104,6 +104,10 @@ async function sendSearchReport(
     isDeal: false,
     note: result.note,
     price: result.price,
+    // The status report is exactly the email this option exists for: it
+    // names a price and otherwise leaves you with nowhere to go.
+    alwaysLink: watch.alwaysLink,
+    currency: watch.currency,
     screenedByCalendar,
     searchWindowTripDays: result.searchWindowTripDays,
   }, "owner");
@@ -201,6 +205,7 @@ async function evaluateForWatch(
     // returns the return leg. Without the second call the return is genuinely
     // unknown, and undefined renders nothing rather than claiming nonstop.
     currency: watch.currency,
+    alwaysLink: watch.alwaysLink,
     outboundStops: cheapest.stops,
     outboundLayovers: cheapest.layovers,
     returnStops: hasReturnLegData ? finalOffer.stops : undefined,

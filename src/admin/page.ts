@@ -343,6 +343,7 @@ export function renderAdminPage(): string {
 
       <label>Alert recipient email<input type="email" id="recipientEmail" placeholder="blank = you"></label>
       <label class="inline"><input type="checkbox" id="reportEverySearch"> Report every search to my inbox, even non-deals</label>
+      <label class="inline"><input type="checkbox" id="alwaysLink"> Include the flight link even when it is not a deal</label>
 
       <details style="margin-top:14px;">
         <summary style="cursor:pointer; color:var(--muted); font-size:11px; letter-spacing:1px; text-transform:uppercase;">Advanced (weekend-trip rules)</summary>
@@ -866,6 +867,7 @@ async function submitForm(e) {
     recipientEmail: document.getElementById("recipientEmail").value || undefined,
     priorityWeight: Number(document.getElementById("priorityWeight").value),
     reportEverySearch: document.getElementById("reportEverySearch").checked,
+    alwaysLink: document.getElementById("alwaysLink").checked,
     requireSaturdayArrival: document.getElementById("requireSaturdayArrival").checked,
     medianThresholdPct: medianVal ? Number(medianVal) : undefined,
     poolType: document.getElementById("poolType").value || undefined,

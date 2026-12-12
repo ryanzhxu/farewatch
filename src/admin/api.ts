@@ -104,6 +104,7 @@ function parseWatchInput(body: any): WatchInput | string {
     // Carried through at all, which they were not before: the admin form has
     // no inputs for them, so every save wrote the defaults over whatever was
     // stored -- a one-way watch silently became a return.
+    alwaysLink: body.alwaysLink === undefined ? undefined : Boolean(body.alwaysLink),
     tripType: body.tripType === "one_way" ? "one_way" : "return",
     tripLengthMin: body.tripLengthMin == null ? null : Number(body.tripLengthMin),
     tripLengthMax: body.tripLengthMax == null ? null : Number(body.tripLengthMax),
@@ -360,6 +361,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
         if (!("tripLengthMin" in body)) input.tripLengthMin = existing.tripLengthMin;
         if (!("tripLengthMax" in body)) input.tripLengthMax = existing.tripLengthMax;
         if (!("currency" in body)) input.currency = undefined;
+        if (!("alwaysLink" in body)) input.alwaysLink = undefined;
       }
 
       await updateWatch(env, id, input);
