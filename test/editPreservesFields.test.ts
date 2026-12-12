@@ -85,3 +85,30 @@ describe("saving a watch from a form that does not carry every field", () => {
     expect([row(id).mn, row(id).mx]).toEqual([null, null]);
   });
 });
+
+// The link option is a checkbox, and a checkbox the form does not send reads
+// as false -- which would silently switch it off on every save the way the
+// trip lengths used to be cleared.
+describe("the always-link option", () => {
+  it("is kept when the form does not mention it", async () => {
+    const id = insertWatch(db, { id: "w1" });
+    db.sqlite.prepare("UPDATE watches SET always_link = 1 WHERE id = ?").run(id);
+
+    await save(id);
+
+    const row = db.sqlite.prepare("SELECT always_link a FROM watches WHERE id = ?")
+      .get(id) as { a: number };
+    expect(row.a).toBe(1);
+  });
+
+  it("can still be switched off deliberately", async () => {
+    const id = insertWatch(db, { id: "w1" });
+    db.sqlite.prepare("UPDATE watches SET always_link = 1 WHERE id = ?").run(id);
+
+    await save(id, { ...formBody, alwaysLink: false });
+
+    const row = db.sqlite.prepare("SELECT always_link a FROM watches WHERE id = ?")
+      .get(id) as { a: number };
+    expect(row.a).toBe(0);
+  });
+});
