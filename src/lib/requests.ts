@@ -38,6 +38,8 @@ export interface RequestInput {
   maxPriceCad: number;
   /** What SerpApi is asked to quote in. Defaults to CAD. */
   currency?: string;
+  /** Asked for at submission time, so approval does not have to invent it. */
+  reportEverySearch?: boolean;
 }
 
 export interface PendingRequest extends RequestInput {
@@ -66,7 +68,7 @@ function asNormalized(r: RequestInput & { id: string }): NormalizedWatch {
     requireSaturdayArrival: false,
     medianThresholdPct: null,
     poolType: null,
-    reportEverySearch: false,
+    reportEverySearch: r.reportEverySearch ?? false,
     tripType: r.tripType === "one_way" ? "one_way" : "return",
     tripLengthMin: r.tripLengthMin ?? null,
     tripLengthMax: r.tripLengthMax ?? null,
@@ -99,8 +101,8 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
   const id = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO requests (id, name, email, origin, destinations, depart_start, depart_end,
-       return_start, return_end, max_price_cad, trip_type, trip_length_min, trip_length_max, currency, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+       return_start, return_end, max_price_cad, trip_type, trip_length_min, trip_length_max, currency, report_every_search, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
   )
     .bind(
       id,
@@ -117,6 +119,7 @@ export async function createRequest(env: Env, input: RequestInput): Promise<stri
       input.tripLengthMin ?? null,
       input.tripLengthMax ?? null,
       toCurrency(input.currency),
+      input.reportEverySearch ? 1 : 0,
       new Date().toISOString()
     )
     .run();
@@ -144,6 +147,7 @@ export async function pendingRequests(env: Env): Promise<PendingRequest[]> {
       tripType: r.trip_type === "one_way" ? "one_way" : "return",
       tripLengthMin: r.trip_length_min === null || r.trip_length_min === undefined ? null : Number(r.trip_length_min),
       tripLengthMax: r.trip_length_max === null || r.trip_length_max === undefined ? null : Number(r.trip_length_max),
+      reportEverySearch: r.report_every_search === 1,
     };
     return {
       ...input,
@@ -181,6 +185,7 @@ export async function approveRequest(env: Env, id: string): Promise<string> {
     tripType: req.tripType ?? "return",
     tripLengthMin: req.tripLengthMin ?? null,
     tripLengthMax: req.tripLengthMax ?? null,
+    reportEverySearch: req.reportEverySearch,
   };
   const watchId = await createWatch(env, input);
   // createWatch inserts active = 0. Approval is a terminal action in the
