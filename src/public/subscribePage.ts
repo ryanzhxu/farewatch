@@ -86,7 +86,14 @@ export function renderSubscribePage(): string {
      are unsupported or blocked, the fields render normally rather than
      sitting at opacity 0 forever. */
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  h1, form > * { animation: rise .42s cubic-bezier(.2,.7,.3,1) both; }
+  /* backwards, not both: the end keyframe already matches the resting style,
+     so forwards-fill buys nothing but leaves every "form > *" element pinned
+     to a (no-op) transform forever, which silently gives it its own stacking
+     context. The autocomplete dropdown's z-index was getting trapped inside
+     that context on the from/to row, so the trip-type toggle -- a later
+     sibling row -- painted over it no matter how high the dropdown's z-index
+     went. */
+  h1, form > * { animation: rise .42s cubic-bezier(.2,.7,.3,1) backwards; }
   h1 { animation-delay: 0ms; }
   form > *:nth-child(1) { animation-delay: 60ms; }
   form > *:nth-child(2) { animation-delay: 120ms; }
@@ -179,6 +186,12 @@ export function renderSubscribePage(): string {
   .meter .sub { font-weight: 400; color: var(--muted); font-size: 13px; }
   .meter .up { color: var(--tint-ink); font-size: 12px; margin: 0; }
 
+  /* The bare "input" rule above (appearance:none, full width, boxed) is built
+     for text fields and would render a checkbox as an empty, invisible box --
+     everything it touches has to be undone for this one input type. */
+  .check { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 400; color: var(--ink); cursor: pointer; }
+  .check input { appearance: auto; -webkit-appearance: auto; width: 16px; height: 16px; flex-shrink: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+
   .cta { width: 100%; margin-top: 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-family: inherit; font-weight: 700; font-size: 14px; padding: 15px; cursor: pointer; }
   .cta[disabled] { opacity: .45; cursor: not-allowed; }
   .fine { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 14px; }
@@ -221,6 +234,8 @@ export function renderSubscribePage(): string {
         <input type="number" id="cap" value="900">
         <select id="currency" aria-label="Currency">${CURRENCY_OPTIONS}</select>
       </span></label>
+
+    <label class="check"><input type="checkbox" id="everySearch"> Tell me after every check, not just the cheap ones</label>
 
     <p id="formMsg" style="display:none; margin:0 0 10px; padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.5;"></p>
     <button class="cta" id="cta" type="submit">Request this watch</button>
@@ -344,6 +359,7 @@ document.getElementById("f").addEventListener("submit", async (e) => {
         tripLengthMax: tripType === "one_way" ? null : len + flex,
         maxPriceCad: Number(val("cap")),
         currency: val("currency"),
+        reportEverySearch: document.getElementById("everySearch").checked,
       }),
     });
     const data = await res.json().catch(() => ({}));
