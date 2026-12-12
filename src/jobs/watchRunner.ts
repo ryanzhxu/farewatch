@@ -26,7 +26,7 @@ import { allocateCallsPerTick, type WeightedWatch } from "../lib/watchBudget";
 import { reserveSerpApiCall, searchWithRetry, callWithAccountFallback } from "../lib/quota";
 import { recordRouteResult, deadRoutes, routeKey } from "../lib/routeHealth";
 import { searchSerpApiReturnLeg } from "../providers/serpapi";
-import { logPriceCheck, recordAlert, getRollingMedian } from "../lib/db";
+import { logPriceCheck, logScreenObservation, recordAlert, getRollingMedian } from "../lib/db";
 import { consumeCursor } from "../lib/rotationCursor";
 import { renderAlertEmail, sendAlert, type AlertEmailFields } from "../lib/email";
 import {
@@ -259,6 +259,21 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
     watch.poolType === "regular" ? new Set(poolFor(watch).map(comboKey)) : undefined;
   const screened = screenCalendarPoints(watch, query.destination, points, allowed);
   const candidate = pickCalendarCandidate(watch, screened);
+
+  // Write down the cheapest the screen saw, whether or not it is worth
+  // confirming. The call has been spent either way, and without this a watch
+  // whose cap sits far from the market leaves no trace at all -- which is how
+  // the newest YVR-HKG price in the database came to be two months old while
+  // the route was screened every day.
+  const cheapestSeen = screened.length
+    ? screened.reduce((a, b) => (a.price < b.price ? a : b))
+    : null;
+  if (cheapestSeen) {
+    await logScreenObservation(env, query.origin, query.destination,
+      cheapestSeen.combo.dateOut, cheapestSeen.combo.dateIn, cheapestSeen.price,
+      watch.currency);
+  }
+
   if (!candidate) {
     if (watch.reportEverySearch) {
       const cheapest = screened.length ? Math.min(...screened.map((s) => s.price)) : undefined;
