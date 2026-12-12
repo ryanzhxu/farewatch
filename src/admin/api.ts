@@ -8,6 +8,7 @@ import { CALENDAR_SCREENING_ENABLED, CRON_HOURS, tickIndexForHour, CALLS_PER_ACC
 import { listAllWatches, getWatch, createWatch, updateWatch, setWatchActive, setWatchWeight, setWatchMaxCallsPerDay, MAX_PRIORITY_WEIGHT, deleteWatch, type WatchInput } from "../lib/watches";
 import { searchAirports } from "../lib/airportSearch";
 import { pendingRequests, approveRequest, rejectRequest, committedCallsPerSweep, createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "../lib/requests";
+import { getWatchAllFlights, setWatchAllFlights } from "../lib/settings";
 import { CALLS_PER_TICK } from "../config";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -157,6 +158,18 @@ export function validateRequestInput(v: Record<string, unknown> | null): string 
 }
 
 export async function handleAdminApi(request: Request, env: Env, path: string): Promise<Response | null> {
+  // The owner's "watch all flights" override, read by the checkbox above the
+  // watch cards and by every search the runner evaluates.
+  if (path === "/admin/api/settings" && request.method === "GET") {
+    return jsonResponse({ watchAllFlights: await getWatchAllFlights(env) });
+  }
+  if (path === "/admin/api/settings" && request.method === "POST") {
+    const body = (await request.json().catch(() => null)) as { watchAllFlights?: unknown } | null;
+    if (!body || typeof body.watchAllFlights !== "boolean") return badRequest("watchAllFlights must be a boolean");
+    await setWatchAllFlights(env, body.watchAllFlights);
+    return jsonResponse({ watchAllFlights: body.watchAllFlights });
+  }
+
   // Airport type-ahead for the origin/destination pickers. Reads a bundled
   // dataset (src/lib/airportData.ts), so it touches neither D1 nor SerpApi and
   // costs nothing per call.

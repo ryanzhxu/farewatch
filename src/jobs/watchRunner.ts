@@ -29,6 +29,7 @@ import { searchSerpApiReturnLeg } from "../providers/serpapi";
 import { logPriceCheck, logScreenObservation, recordAlert, getRollingMedian } from "../lib/db";
 import { consumeCursor } from "../lib/rotationCursor";
 import { renderAlertEmail, sendAlert, type AlertEmailFields } from "../lib/email";
+import { getWatchAllFlights } from "../lib/settings";
 import {
   listActiveWatches,
   getWatch,
@@ -139,8 +140,13 @@ async function evaluateForWatch(
   allowReports: boolean,
   screenedByCalendar = false
 ): Promise<void> {
+  // The owner's global override folded in once per evaluation: a watch
+  // reports every search either because it says so itself, or because the
+  // owner has asked to watch everything, everywhere.
+  const reportEverySearch = watch.reportEverySearch || (await getWatchAllFlights(env));
+
   if (!offers.length) {
-    if (watch.reportEverySearch && allowReports) {
+    if (reportEverySearch && allowReports) {
       await sendSearchReport(env, watch, combo, { isDeal: false, note: `No flights found for ${combo.dateOut} to ${combo.dateIn}.` }, screenedByCalendar);
     }
     return;
@@ -151,7 +157,7 @@ async function evaluateForWatch(
   const googleFlagsLow = appliesGoogleLowSignal(watch.poolType, priceInsights?.priceLevel);
 
   if (!isDealHit(cheapest.price, watch, median, googleFlagsLow)) {
-    if (watch.reportEverySearch && allowReports) {
+    if (reportEverySearch && allowReports) {
       await sendSearchReport(env, watch, combo, { isDeal: false, price: cheapest.price }, screenedByCalendar);
     }
     return;
@@ -177,7 +183,7 @@ async function evaluateForWatch(
   }
 
   if (!isDealHit(finalOffer.price, watch, median, googleFlagsLow)) {
-    if (watch.reportEverySearch && allowReports) {
+    if (reportEverySearch && allowReports) {
       await sendSearchReport(env, watch, combo, { isDeal: false, price: finalOffer.price }, screenedByCalendar);
     }
     return;
@@ -280,7 +286,7 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
   }
 
   if (!candidate) {
-    if (watch.reportEverySearch) {
+    if (watch.reportEverySearch || (await getWatchAllFlights(env))) {
       const cheapest = screened.length ? Math.min(...screened.map((s) => s.price)) : undefined;
       await sendSearchReport(env, watch, { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd }, {
         isDeal: false,
