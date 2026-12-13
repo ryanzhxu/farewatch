@@ -84,15 +84,25 @@ const poolSizeFor = (w: NormalizedWatch) =>
 /**
  * The most a single request may cost per sweep.
  *
- * Calibrated to a watch already judged worth running: ruther_yyz costs 16 --
- * one destination, an eight-day departure window, a nine-day return window.
- * A lower ceiling would reject the shape of a watch already in production,
- * which would be incoherent.
+ * Lowered 2026-12-12 from 16 to 8, alongside trimming the public form's
+ * give-or-take to ±3 nights: at 16, one subscriber's worst case could eat a
+ * third of the whole 42-call daily budget, leaving room for only two such
+ * subscribers at once. 8 keeps that worst case to roughly a sixth of the
+ * budget, so more subscribers fit before the allocator starts handing
+ * anyone zero calls a day.
  *
- * With trip length stated this is a generous allowance: "about a week in May"
- * costs about 5. It only bites on requests that are genuinely open-ended.
+ * This does reject the shape of one watch already in production
+ * (ruther_yyz, cost 16, no trip length stated) if it were resubmitted as a
+ * NEW request -- it does not touch the watch itself, only new asks through
+ * this queue. Its owner can still narrow their own trip length on the
+ * self-edit page, or Ryan can edit it directly through /admin/api/watches,
+ * which this ceiling never applied to.
+ *
+ * With trip length stated this is still a generous allowance: "about a week
+ * in May" costs about 5. It only bites on requests that are genuinely
+ * open-ended.
  */
-export const MAX_REQUEST_CALLS_PER_SWEEP = 16;
+export const MAX_REQUEST_CALLS_PER_SWEEP = 8;
 
 export const callsPerSweepFor = (w: NormalizedWatch): number =>
   sweepCallCost(w, CALENDAR_SCREENING_ENABLED, poolSizeFor);
