@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createTestEnv, insertWatch, stubNetwork, type TestDb } from "./fakeD1";
+import { MAX_PUBLIC_DESTINATIONS, MAX_WATCHES_PER_EMAIL } from "../src/public/submit";
 import worker from "../src/index";
-import { pendingRequests, approveRequest } from "../src/lib/requests";
+import { pendingRequests, approveRequest, MAX_REQUEST_CALLS_PER_SWEEP } from "../src/lib/requests";
 
 const PUBLIC = "https://farewatch.ryanxu.dev";
 const ADMIN = "https://admin.farewatch.ryanxu.dev";
@@ -204,7 +205,14 @@ describe("form details", () => {
     const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
     expect(html).toContain("Exact dates");
     expect(html).toContain("± 1 night");
-    expect(html).toContain("± 7 nights");
+    expect(html).toContain("± 3 nights");
+  });
+
+  // Trimmed from ±7 on 2026-12-12: the wider range let one subscriber's
+  // worst case eat a third of the daily budget.
+  it("does not offer more than ± 3 nights", async () => {
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    expect(html).not.toContain("± 4 nights");
   });
 
   // Asserting the source contains "127397" passed on the COMMENT explaining
@@ -279,6 +287,169 @@ describe("the public window limit", () => {
     }), env as never);
 
     expect([200, 201]).toContain(res.status);
+  });
+});
+
+// Each destination multiplies the sweep cost, and the form only ever sends
+// one -- so a longer array means a direct POST, not the picker.
+describe("the public destination limit", () => {
+  // Exact length (one length x N destinations), so the destination count is
+  // what's under test here, not the cost ceiling.
+  const ask = (destinations: string[]) => JSON.stringify({
+    email: "d@example.com", origin: "YVR", destinations,
+    departStart: "2027-05-01", departEnd: "2027-05-08",
+    returnStart: "2027-05-08", returnEnd: "2027-05-16",
+    maxPriceCad: 900, tripLengthMin: 7, tripLengthMax: 7,
+  });
+  const post = (b: string, ip = "198.51.100.61") =>
+    worker.fetch(new Request(`${PUBLIC}/api/requests`, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: b,
+    }), env as never);
+
+  it(`accepts up to ${MAX_PUBLIC_DESTINATIONS} destinations`, async () => {
+    expect((await post(ask(["YYZ", "YUL"]))).status).toBe(200);
+  });
+
+  it(`refuses more than ${MAX_PUBLIC_DESTINATIONS} destinations`, async () => {
+    const res = await post(ask(["YYZ", "YUL", "YOW"]));
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toMatch(/destinations/i);
+    expect((db.sqlite.prepare("SELECT COUNT(*) n FROM requests").get() as { n: number }).n).toBe(0);
+  });
+
+  it("does not apply the limit to the owner's own admin surface", async () => {
+    const res = await worker.fetch(new Request(`${ADMIN}/admin/api/watches`, {
+      method: "POST",
+      headers: { Authorization: `Basic ${btoa("admin:pw")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Owner multi-city", origin: "YVR", destinationType: "cities",
+        destinations: ["YYZ", "YUL", "YOW"], departStart: "2027-05-01", departEnd: "2027-05-08",
+        returnStart: "2027-05-08", returnEnd: "2027-05-16",
+        maxPriceCad: 900, priorityWeight: 1, tripLengthMin: 7, tripLengthMax: 7,
+      }),
+    }), env as never);
+
+    expect([200, 201]).toContain(res.status);
+  });
+});
+
+// Without this a single visitor could consume the shared budget many times
+// over -- the thing the whole quota exercise was trying to prevent.
+describe("the per-email watch limit", () => {
+  const ask = (email: string) => JSON.stringify({
+    email, origin: "YVR", destinations: ["YYZ"],
+    departStart: "2027-05-01", departEnd: "2027-05-08",
+    returnStart: "2027-05-08", returnEnd: "2027-05-16",
+    maxPriceCad: 900, tripLengthMin: 5, tripLengthMax: 9,
+  });
+  const post = (b: string, ip = "198.51.100.62") =>
+    worker.fetch(new Request(`${PUBLIC}/api/requests`, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: b,
+    }), env as never);
+
+  it(`allows up to ${MAX_WATCHES_PER_EMAIL} live watches for one address`, async () => {
+    insertWatch(db, { id: "w1", recipient_email: "e@example.com" });
+    const res = await post(ask("e@example.com"));
+    expect(res.status).toBe(200);
+  });
+
+  it(`refuses a request once an address already has ${MAX_WATCHES_PER_EMAIL} watches`, async () => {
+    insertWatch(db, { id: "w1", recipient_email: "e@example.com" });
+    insertWatch(db, { id: "w2", recipient_email: "e@example.com" });
+
+    const res = await post(ask("e@example.com"));
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toMatch(/already has/i);
+    expect((db.sqlite.prepare("SELECT COUNT(*) n FROM requests").get() as { n: number }).n).toBe(0);
+  });
+
+  it("counts a still-pending request toward the same limit", async () => {
+    insertWatch(db, { id: "w1", recipient_email: "f@example.com" });
+    expect((await post(ask("f@example.com"), "198.51.100.63")).status).toBe(200);
+
+    const res = await post(ask("f@example.com"), "198.51.100.64");
+    expect(res.status).toBe(400);
+  });
+
+  it("matches the address regardless of case or surrounding whitespace", async () => {
+    insertWatch(db, { id: "w1", recipient_email: "mixed@example.com" });
+    insertWatch(db, { id: "w2", recipient_email: "mixed@example.com" });
+
+    const res = await post(ask("  Mixed@Example.com  "));
+    expect(res.status).toBe(400);
+  });
+
+  it("does not count a rejected request toward the limit", async () => {
+    await post(ask("g@example.com"), "198.51.100.65");
+    const [pending] = await pendingRequests(env);
+    db.sqlite.prepare("UPDATE requests SET status = 'rejected' WHERE id = ?").run(pending.id);
+
+    const res = await post(ask("g@example.com"), "198.51.100.66");
+    expect(res.status).toBe(200);
+  });
+
+  it("keeps separate limits per address", async () => {
+    insertWatch(db, { id: "w1", recipient_email: "h1@example.com" });
+    insertWatch(db, { id: "w2", recipient_email: "h1@example.com" });
+
+    const res = await post(ask("h2@example.com"), "198.51.100.67");
+    expect(res.status).toBe(200);
+  });
+});
+
+// The only record of what a REFUSED submission looked like -- `requests`
+// only remembers the ones that made it through. This is what lets a limit
+// get tuned against real visitors instead of guesses.
+describe("submission metrics", () => {
+  const ask = (over: Record<string, unknown> = {}) => JSON.stringify({
+    email: "m@example.com", origin: "YVR", destinations: ["YYZ"],
+    departStart: "2027-05-01", departEnd: "2027-05-08",
+    returnStart: "2027-05-08", returnEnd: "2027-05-16",
+    maxPriceCad: 900, tripLengthMin: 7, tripLengthMax: 7,
+    ...over,
+  });
+  const post = (b: string, ip = "198.51.100.80") =>
+    worker.fetch(new Request(`${PUBLIC}/api/requests`, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: b,
+    }), env as never);
+  const metrics = () => db.sqlite.prepare("SELECT * FROM request_metrics ORDER BY id").all() as Record<string, unknown>[];
+
+  it("logs an accepted submission with its shape but no email", async () => {
+    await post(ask());
+    const [row] = metrics();
+
+    expect(row.outcome).toBe("accepted");
+    expect(row.reject_reason).toBeNull();
+    expect(row.origin).toBe("YVR");
+    expect(row.destination_count).toBe(1);
+    expect(row.window_days).toBe(8);
+    expect(row.calls_per_sweep).toBeGreaterThan(0);
+    expect(JSON.stringify(row)).not.toContain("m@example.com");
+  });
+
+  it("logs a rejected submission with the reason and no email", async () => {
+    await post(ask({ email: "nope" }));
+    const [row] = metrics();
+
+    expect(row.outcome).toBe("rejected");
+    expect(row.reject_reason).toMatch(/email/i);
+    expect(JSON.stringify(row)).not.toContain("m@example.com");
+  });
+
+  it("logs the cost ceiling rejection with the computed cost", async () => {
+    await post(ask({ tripLengthMin: null, tripLengthMax: null, departEnd: "2027-05-31" }));
+    const [row] = metrics();
+
+    expect(row.outcome).toBe("rejected");
+    expect(row.calls_per_sweep as number).toBeGreaterThan(MAX_REQUEST_CALLS_PER_SWEEP);
+  });
+
+  it("logs a rate-limited attempt even with no parsed body", async () => {
+    for (let i = 0; i < 5; i++) await post(ask({ email: `r${i}@example.com` }), "198.51.100.81");
+    await post(ask(), "198.51.100.81");
+
+    const rows = metrics();
+    expect(rows.at(-1)!.reject_reason).toBe("rate_limited");
   });
 });
 

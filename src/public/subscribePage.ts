@@ -224,7 +224,7 @@ export function renderSubscribePage(): string {
 
     <div class="row collapsible" id="lengthRow">
       <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1"></label></div>
-      <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option><option value="4">± 4 nights</option><option value="5">± 5 nights</option><option value="6">± 6 nights</option><option value="7">± 7 nights</option></select></label></div>
+      <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option></select></label></div>
     </div>
 
     <!-- Design C-A: the currency is the amount's unit, inside the same
@@ -379,10 +379,12 @@ document.getElementById("f").addEventListener("submit", async (e) => {
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const MAX_WINDOW_DAYS = 90;   // measured against the live engine 2026-12-03
 // The only real multiplier on cost: a sweep costs roughly
-// (2 x give-or-take + 1) calls. Seven keeps the worst case at 15, inside the
-// server's ceiling of 16, so no selection here can produce a request the
-// server then refuses.
-const MAX_GIVE_OR_TAKE = 7;
+// (2 x give-or-take + 1) calls. Three keeps the worst case at 7, inside the
+// server's ceiling of 8, so no selection here can produce a request the
+// server then refuses. Chosen 2026-12-12 over the previous 7: the wider
+// range let one subscriber's worst case eat a third of the whole daily
+// budget, which left room for only two such subscribers at once.
+const MAX_GIVE_OR_TAKE = 3;
 
 function attachPicker(input) {
   const box = input.closest(".ac");
