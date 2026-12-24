@@ -44,6 +44,19 @@ export function renderSubscribePage(tickerDeals: TickerDeal[] = []): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Watch a route · Farewatch</title>
+<meta name="description" content="Set a route and a price you'd pay. Farewatch emails you the moment a fare drops below it.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Farewatch">
+<meta property="og:url" content="https://farewatch.ryanxu.dev/">
+<meta property="og:title" content="Farewatch — get told when your flight gets cheap">
+<meta property="og:description" content="Set a route and a price you'd pay. Farewatch emails you the moment a fare drops below it.">
+<meta property="og:image" content="https://farewatch.ryanxu.dev/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Farewatch — get told when your flight gets cheap">
+<meta name="twitter:description" content="Set a route and a price you'd pay. Farewatch emails you the moment a fare drops below it.">
+<meta name="twitter:image" content="https://farewatch.ryanxu.dev/og-image.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230FBF8F'/%3E%3Ctext x='32' y='43' font-family='DM Sans,Helvetica,Arial,sans-serif' font-size='30' font-weight='700' fill='white' text-anchor='middle'%3Efw%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
