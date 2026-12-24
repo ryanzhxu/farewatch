@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { runCxWatch } from "./jobs/cxWatch";
 import { runHkgWatchTick } from "./jobs/hkgWatch";
+import { runShowcaseSeed } from "./jobs/showcaseSeed";
 import { PREVIEW_EMAILS } from "./lib/emailPreview";
 import { renderAlertEmail, sendAlert } from "./lib/email";
 import { runWatchesTick } from "./jobs/watchRunner";
@@ -12,6 +13,7 @@ import { renderPrivacyPage } from "./public/privacyPage";
 import { handleEditRoute } from "./public/edit";
 import { handlePwaAsset } from "./admin/pwa";
 import { searchAirports } from "./lib/airportSearch";
+import { getTickerDeals } from "./lib/showcaseDeals";
 
 // The admin surface lives on its own hostname; farewatch.ryanxu.dev is the
 // public site. The workers.dev host is admin too, so scripts and tests have
@@ -128,6 +130,14 @@ export default {
       await runHkgWatchTick(env);
       return new Response("ok");
     }
+    // Refreshes the homepage ticker's seeded routes (src/lib/showcaseRoutes.ts).
+    // Manual only, same as cx-watch/hkg-watch above -- it spends from the same
+    // shared SerpApi budget a real watch would otherwise use, so it only runs
+    // when Ryan asks for it, never on the cron.
+    if (url.pathname === "/run/showcase-seed") {
+      const result = await runShowcaseSeed(env);
+      return new Response(`seeded ${result.seeded}, skipped ${result.skipped}`);
+    }
     // Sends one email per shape the watch runner can produce -- see
     // PREVIEW_EMAILS -- each through the real renderer, so previewing cannot
     // drift from what clients receive. Always to your own inbox, and no
@@ -170,7 +180,7 @@ export default {
     // the form rather than a redirect to a login nobody out here can pass.
     if (PUBLIC_HOSTS.includes(url.hostname)) {
       if (url.pathname === "/" || url.pathname === "/subscribe") {
-        return html(renderSubscribePage());
+        return html(renderSubscribePage(await getTickerDeals(env)));
       }
       // Linked from the form and from the footer of every alert, so it has to
       // live on the host those links point at and ask for nothing.

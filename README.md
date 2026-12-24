@@ -89,6 +89,27 @@ The Depart/Return section shows weekday + date for both legs, plus takeoff/landi
 Return's times are only populated when the extra `searchSerpApiReturnLeg` call ran — otherwise
 that half of the section is just date, no times.
 
+## Public site
+
+`farewatch.ryanxu.dev` (`src/public/subscribePage.ts`) is a public subscribe form: email, route,
+a departure window, a trip-length flex, and a price cap. Submissions land in `requests` and need
+admin approval before becoming a real `Watch` — there's no instant signup. Validation (window
+width, destination count, call-cost ceiling) is shared with the admin surface via
+`validateRequestInput` so the public path is never laxer than the one only Ryan uses.
+
+**The homepage ticker** (added 2026-12-15) is two scrolling bands of real fares behind the form,
+meant as social proof rather than decoration — every price shown was actually returned by
+SerpApi, nothing is fabricated. It draws from two sources, combined in `src/lib/showcaseDeals.ts`:
+- `alerts_sent` — every real deal any watch has ever found and emailed, for free (no extra
+  SerpApi cost to display history that already exists).
+- `showcase_deals` — a manually-seeded set covering the world's 20 busiest routes (by OAG 2026
+  seat-capacity data; see `src/lib/showcaseRoutes.ts` for the list and source). Seeding is
+  **never cron-wired** — same reasoning as `cxWatch`/`hkgWatch` below: it spends from the same
+  shared SerpApi budget a real watch would otherwise use, so it only runs when triggered by hand:
+  `/run/showcase-seed?token=<RUN_TOKEN>` (`src/jobs/showcaseSeed.ts`). Costs up to ~20 calls per
+  run (one per route; stops early if the budget runs out mid-sweep). Re-running it replaces each
+  route's row in place rather than accumulating duplicates.
+
 ## Round-trip search needs two calls
 
 Confirmed via SerpApi's own docs: a round-trip `google_flights` search (`type=1`, both
@@ -168,3 +189,10 @@ tick, per its weight.
   since most real long weekends in BC come from the Monday-holiday pattern anyway.
 - **No dashboard beyond the admin page's budget-split table** — the data in `price_checks` is
   there if/when you want to add a calendar-heatmap view on top.
+- **`offers.reduce((a, b) => a.price < b.price ? a : b)` can pick an unpriced offer.** SerpApi can
+  return a flight group with no resolved `price` at all; `undefined < n` is always `false`, so a
+  plain reduce can keep that offer as "cheapest" if it comes first. Confirmed live 2026-12-15 —
+  crashed `showcaseSeed.ts` with a D1 bind on `undefined`, fixed there by filtering to
+  `Number.isFinite(o.price)` first. `watchRunner.ts`'s `evaluateForWatch` uses the same
+  unfiltered reduce on real subscriber searches and hasn't hit this yet, but the same fix likely
+  belongs there too.
