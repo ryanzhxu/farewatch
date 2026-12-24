@@ -250,6 +250,14 @@ export function renderAdminPage(): string {
   .hint { color: var(--muted); font-size: 11px; margin-top: 5px; }
   .actions-row { display: flex; gap: 10px; margin-top: 20px; }
   .actions-row button { flex: 1; padding: 11px; font-size: 13px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px);
+    background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px;
+    font-size: 13px; font-weight: 500; opacity: 0; pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease; z-index: 60; max-width: 90vw;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
 </head>
 <body>
@@ -380,6 +388,8 @@ export function renderAdminPage(): string {
     </form>
   </div>
 </div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
 let watches = [];
@@ -865,6 +875,7 @@ function openForm(id) {
     document.getElementById("recipientEmail").value = watch.recipientEmail ?? "";
     document.getElementById("priorityWeight").value = watch.priorityWeight;
     document.getElementById("reportEverySearch").checked = watch.reportEverySearch;
+    document.getElementById("alwaysLink").checked = watch.alwaysLink;
     document.getElementById("requireSaturdayArrival").checked = watch.requireSaturdayArrival;
     document.getElementById("medianThresholdPct").value = watch.medianThresholdPct ?? "";
     document.getElementById("poolType").value = watch.poolType ?? "";
@@ -876,6 +887,15 @@ function openForm(id) {
 }
 
 function closeForm() { document.getElementById("overlay").style.display = "none"; }
+
+let toastTimer;
+function showToast(message) {
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
+}
 
 async function submitForm(e) {
   e.preventDefault();
@@ -922,8 +942,17 @@ async function submitForm(e) {
     body: JSON.stringify(body),
   });
   if (!res.ok) { alert("Error: " + (await res.json()).error); return; }
+  const saved = await res.json();
+  const savedId = id || saved.id;
   closeForm();
-  loadWatches();
+  await loadWatches();
+  // Read the watch back out of the just-reloaded list rather than trusting
+  // the submitted body, so the toast proves what the server actually wrote
+  // to D1 -- not just what the form optimistically thinks it sent.
+  const fresh = watches.find((w) => w.id === savedId);
+  showToast(fresh
+    ? \`Saved — flight link \${fresh.alwaysLink ? "on" : "off"} · every-search reports \${fresh.reportEverySearch ? "on" : "off"}\`
+    : "Saved");
 }
 
 async function pauseResume(id, makeActive) {
