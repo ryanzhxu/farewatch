@@ -1,5 +1,6 @@
 import { SUPPORTED_CURRENCIES, DEFAULT_CURRENCY } from "../lib/currency";
 import { WORDMARK_PX, WORDMARK_DOT_PX } from "../lib/brand";
+import type { TickerDeal } from "../lib/showcaseDeals";
 
 /**
  * Public subscribe page, Soft consumer theme (approved 2026-12-05).
@@ -18,7 +19,25 @@ const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map(
   (c) => `<option value="${c.code}"${c.code === DEFAULT_CURRENCY ? " selected" : ""}>${c.code}</option>`
 ).join("");
 
-export function renderSubscribePage(): string {
+// Two rows, each the deal list once plus itself again, so the marquee can
+// scroll exactly one copy's width (translateX(-50%)) and land back on an
+// identical frame -- a single copy would jump at the loop point.
+function renderTickerRow(deals: TickerDeal[], className: string): string {
+  const pills = deals
+    .map((d) => `<span class="pill"><span class="route">${d.originCity} &rarr; ${d.destinationCity}</span><span class="price">${d.priceLabel}</span></span>`)
+    .join("");
+  return `<div class="deal-ticker ${className}"><div class="track">${pills}${pills}</div></div>`;
+}
+
+function renderTicker(tickerDeals: TickerDeal[]): string {
+  if (tickerDeals.length === 0) return "";
+  // Reversed on the bottom row purely so the two bands don't read as one
+  // band mirrored -- same data, different order, opposite scroll direction.
+  const reversed = [...tickerDeals].reverse();
+  return renderTickerRow(tickerDeals, "top") + renderTickerRow(reversed, "bottom");
+}
+
+export function renderSubscribePage(tickerDeals: TickerDeal[] = []): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -44,7 +63,10 @@ export function renderSubscribePage(): string {
     font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
   }
-  .col { max-width: 560px; margin: 0 auto; }
+  /* Above the fixed ticker bands below -- z-index:auto static content still
+     paints under a positioned element regardless of the latter's z-index, so
+     the form needs its own stacking context to stay on top. */
+  .col { max-width: 560px; margin: 0 auto; position: relative; z-index: 1; }
   .mast { display: flex; align-items: center; gap: 8px; margin-bottom: 32px; }
   .dot { width:${WORDMARK_DOT_PX}px; height:${WORDMARK_DOT_PX}px; border-radius:${WORDMARK_DOT_PX / 2}px; background: var(--accent); }
   .mast span { font-weight: 700; font-size: ${WORDMARK_PX}px; letter-spacing: -.2px; }
@@ -107,6 +129,7 @@ export function renderSubscribePage(): string {
   @media (prefers-reduced-motion: reduce) {
     h1, form > * { animation: none; }
     .thumb, .seg, .collapsible { transition: none; }
+    .deal-ticker .track { animation: none; }
   }
 
   /* One thumb that travels, rather than a highlight painted on whichever
@@ -195,9 +218,28 @@ export function renderSubscribePage(): string {
   .cta { width: 100%; margin-top: 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-family: inherit; font-weight: 700; font-size: 14px; padding: 15px; cursor: pointer; }
   .cta[disabled] { opacity: .45; cursor: not-allowed; }
   .fine { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 14px; }
+
+  /* Background proof-of-life: real fares scrolling behind the form, in the
+     body's own top/bottom padding so the card above never has to move for
+     it. Fixed, not absolute -- it should stay put while the page scrolls,
+     the way a watermark does. pointer-events:none so it never steals a tap
+     meant for the form underneath. */
+  .deal-ticker { position: fixed; left: 0; right: 0; height: 40px; overflow: hidden;
+                 pointer-events: none; z-index: 0; opacity: .5; }
+  .deal-ticker.top { top: 0; }
+  .deal-ticker.bottom { bottom: 0; }
+  .deal-ticker .track { position: absolute; top: 0; display: flex; align-items: center;
+                         height: 100%; gap: 28px; white-space: nowrap; width: max-content;
+                         animation: ticker 120s linear infinite; }
+  .deal-ticker.bottom .track { animation-direction: reverse; }
+  .deal-ticker .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; }
+  .deal-ticker .route { color: var(--muted); }
+  .deal-ticker .price { color: var(--mint-ink); background: var(--tint); padding: 2px 9px; border-radius: 999px; }
+  @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 </style>
 </head>
 <body>
+${renderTicker(tickerDeals)}
 <div class="col">
   <div class="mast"><span>fare<span class="w">watch</span></span></div>
   <h1>Get told when your flight gets cheap.</h1>
