@@ -2,13 +2,14 @@
 
 Cloudflare Worker that watches flight prices via SerpApi's Google Flights data and emails you
 (or a friend) when something good shows up. Everything shares one daily SerpApi call budget:
-**3 free-tier accounts x 7 calls/day = 21 calls/day total**, enforced by a D1 counter
-(`src/lib/quota.ts`) — not a soft target, a hard circuit-breaker per account per day.
+**6 free-tier accounts x 7 calls/day = 42 calls/day total** (`src/config.ts`), enforced by a D1
+counter (`src/lib/quota.ts`) — not a soft target, a hard circuit-breaker per account per day.
 `reserveSerpApiCall` hands each call to whichever account has spent the **least** today
 (`accountsByLeastUsed`). Trying them in fixed order instead drains them unevenly — on any day that
-doesn't spend the full 21, the first account absorbs every call and the last never runs — which
-burns one account's 250-search *monthly* allowance weeks before the others'. Observed 2026-11-23
-before the fix: 250/54/42 used across the three accounts, i.e. one dead account and two idle ones.
+doesn't spend the full budget, the first account absorbs every call and the last never runs —
+which burns one account's 250-search *monthly* allowance weeks before the others'. Observed
+2026-11-23 before the fix (3 accounts at the time): 250/54/42 used across them, i.e. one dead
+account and two idle ones. Three more accounts were added 2026-12-07 for the same reason.
 
 ## Watches (the admin-managed system)
 
@@ -110,6 +111,15 @@ SerpApi, nothing is fabricated. It draws from two sources, combined in `src/lib/
   run (one per route; stops early if the budget runs out mid-sweep). Re-running it replaces each
   route's row in place rather than accumulating duplicates.
 
+**Installable on both hosts, with separate identities.** The public site and the admin page
+(below) are each their own installable PWA — separate manifest, icons, and home-screen label, so
+the two apps don't look or read the same on a phone's home screen: public is mint background /
+navy "farewatch" wordmark / labelled "Farewatch"; admin is navy background / mint wordmark /
+labelled "Admin". Shared plumbing (icon decoding, the no-op service worker) lives in
+`src/lib/pwaAssets.ts`; each surface's own manifest and icon bytes live in `src/public/pwa.ts` and
+`src/admin/pwa.ts` respectively. iOS caches a home-screen icon/label at install time and does not
+refresh it later — an already-installed icon needs to be removed and re-added to pick up a change.
+
 ## Round-trip search needs two calls
 
 Confirmed via SerpApi's own docs: a round-trip `google_flights` search (`type=1`, both
@@ -179,8 +189,7 @@ tick, per its weight.
 
 - **Ignav is vestigial.** `src/providers/ignav.ts`, `IGNAV_API_KEY` in `src/env.ts`, and the
   `"ignav"` literal in `FlightOffer.source` (`src/types.ts`) are all unused dead code left over
-  from before this project went SerpApi-only (3 free accounts, 21 calls/day). Not deleted since
-  nothing asked for that cleanup yet.
+  from before this project went SerpApi-only. Not deleted since nothing asked for that cleanup yet.
 - **`cxWatch` and `hkgWatch` are not wired into the cron** — they only run via their manual
   `/run/*` endpoints, regardless of their `JOB_PAUSED` flags.
 - **Fixed-date BC holidays** (New Year's, Canada Day, Remembrance Day, Christmas, Boxing Day)
