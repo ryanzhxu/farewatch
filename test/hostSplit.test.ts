@@ -20,7 +20,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("public host", () => {
   it("serves the subscribe form at the root, with no password and no redirect", async () => {
-    const res = await worker.fetch(new Request(`${PUBLIC}/`), env as never);
+    const res = await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never);
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Location")).toBeNull();
@@ -157,7 +157,7 @@ describe("public airport lookup", () => {
 
 describe("the form itself", () => {
   it("asks for an email but not a name", async () => {
-    const res = await worker.fetch(new Request(`${PUBLIC}/`), env as never);
+    const res = await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never);
     const html = await res.text();
 
     expect(html).toContain('id="email"');
@@ -180,7 +180,7 @@ describe("the form itself", () => {
   });
 
   it("points the type-ahead at the public path", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toContain('"/api/airports');
     expect(html).not.toContain("/admin/api/airports");
   });
@@ -189,20 +189,20 @@ describe("the form itself", () => {
 
 describe("form details", () => {
   it("prompts from the first character, not the second", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).not.toContain("q.length < 2");
     expect(html).toContain("q.length < 1");
   });
 
   it("says what unit the trip length is in", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toMatch(/Trip length[^<]*nights/i);
   });
 
   // "0 nights" and "1 night" beside "2 nights" read as inconsistent typos
   // rather than as a deliberate scale.
   it("offers give-or-take as a consistent scale", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toContain("Exact dates");
     expect(html).toContain("± 1 night");
     expect(html).toContain("± 3 nights");
@@ -211,7 +211,7 @@ describe("form details", () => {
   // Trimmed from ±7 on 2026-12-12: the wider range let one subscriber's
   // worst case eat a third of the daily budget.
   it("does not offer more than ± 3 nights", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).not.toContain("± 4 nights");
   });
 
@@ -219,7 +219,7 @@ describe("form details", () => {
   // the offset, not on the arithmetic. This pulls the function out of the
   // page and runs it, so only working code satisfies it.
   it("turns a country code into a flag", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     const js = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
     const start = js.indexOf("function flagOf");
     const body = js.slice(start, js.indexOf("\n  }", start) + 4);
@@ -268,7 +268,7 @@ describe("the public window limit", () => {
   });
 
   it("clamps the form's own picker to the same 90 days", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toMatch(/MAX_WINDOW_DAYS\s*=\s*90/);
   });
 
@@ -455,7 +455,7 @@ describe("submission metrics", () => {
 
 describe("landing motion", () => {
   it("staggers the form in", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toContain("@keyframes rise");
     expect(html).toMatch(/animation-delay/);
   });
@@ -463,7 +463,7 @@ describe("landing motion", () => {
   // Motion sickness and vestibular disorders are real, and the browser
   // already carries the answer.
   it("honours prefers-reduced-motion", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toContain("prefers-reduced-motion: reduce");
     const block = html.slice(html.indexOf("prefers-reduced-motion"));
     expect(block.slice(0, 220)).toMatch(/animation:\s*none/);
@@ -473,7 +473,7 @@ describe("landing motion", () => {
   // are unsupported or blocked, the form must render visible rather than
   // staying at opacity 0 forever.
   it("never leaves the form invisible when animation does not run", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     // Comments stripped first: the prose explaining this very rule contains
     // the words "form" and "opacity 0", and matched itself.
     const css = html
@@ -490,7 +490,7 @@ describe("landing motion", () => {
 // looks exactly like one that never sent.
 describe("what the form says after Request is pressed", () => {
   const page = () =>
-    worker.fetch(new Request(`${PUBLIC}/`), env as never).then((r) => r.text());
+    worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never).then((r) => r.text());
 
   it("carries a confirmation panel, hidden until it is needed", async () => {
     const html = await page();
@@ -589,7 +589,7 @@ describe("the privacy page", () => {
   });
 
   it("is linked from the form, where the address is actually given up", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toContain('href="/privacy"');
   });
 
@@ -614,7 +614,7 @@ describe("one-way submissions", () => {
   // vanished from one and reappeared on the other with nothing in between.
   describe("the trip-type control", () => {
     const styles = async () => {
-      const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+      const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
       // Comments stripped: the prose explaining a rule matches the rule.
       return html.slice(html.indexOf("<style>"), html.indexOf("</style>"))
         .replace(/\/\*[\s\S]*?\*\//g, "");
@@ -632,7 +632,7 @@ describe("one-way submissions", () => {
     });
 
     it("eases the trip-length row away instead of cutting it", async () => {
-      const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+      const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
       const js = html.slice(html.indexOf("<script>"), html.lastIndexOf("</script>"))
         .replace(/\/\/[^\n]*/g, "");
       expect(js).not.toMatch(/lengthRow[^\n]*style\.display/);
@@ -649,7 +649,7 @@ describe("one-way submissions", () => {
   });
 
   it("offers the choice on the form", async () => {
-    const html = await (await worker.fetch(new Request(`${PUBLIC}/`), env as never)).text();
+    const html = await (await worker.fetch(new Request(`${PUBLIC}/?design=b`), env as never)).text();
     expect(html).toContain('id="segOneWay"');
     expect(html).toContain('id="segReturn"');
   });

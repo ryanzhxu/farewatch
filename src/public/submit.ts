@@ -4,6 +4,7 @@ import { createRequest, callsPerSweepFor, MAX_REQUEST_CALLS_PER_SWEEP } from "..
 import { validateRequestInput } from "../admin/api";
 import { callerIp, recordAttempt, attemptsExceeded, retryAfterSeconds } from "../lib/authThrottle";
 import { recordSubmissionMetric, shapeOf } from "../lib/requestMetrics";
+import { variantFromCookie, recordAb } from "./designSplit";
 
 /**
  * How many requests one address may submit inside the throttle window.
@@ -146,5 +147,7 @@ export async function handlePublicRequestSubmission(request: Request, env: Env):
   await recordAttempt(env, key);
   await recordSubmissionMetric(env, "accepted", shapeOf(input), null, cost);
   const id = await createRequest(env, input as never);
+  const variant = variantFromCookie(request);
+  if (variant) await recordAb(env, variant, "signup");
   return json({ id });
 }
