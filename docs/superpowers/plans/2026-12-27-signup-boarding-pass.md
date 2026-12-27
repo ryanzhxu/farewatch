@@ -14,7 +14,7 @@ two inputs for nights and give-or-take, one static "Recently seen" line.
 1. **Split and counting** (`test/designSplit.test.ts` first)
    - `src/public/designSplit.ts`: `variantFromCookie`, `chooseVariant`, `variantCookie`, `recordAb`.
    - `migrations/0022_ab_counts.sql`: `ab_counts(day, variant, event, n)`.
-   - `src/index.ts`: 50/50 on `/` and `/subscribe`, cookie `fw_design` for 90 days, `no-store`.
+   - `src/index.ts`: 50/50 on `/` and `/subscribe`, cookie `fw_design` for 7 days, `no-store`.
      `?design=a|b` previews without a cookie or a count. A view is counted once per new cookie.
    - `src/public/submit.ts`: count a `signup` when an accepted request carries the cookie.
    - `src/public/privacyPage.ts`: disclose the cookie.

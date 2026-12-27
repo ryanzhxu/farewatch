@@ -20,7 +20,7 @@ const SECTIONS: { heading: string; bullets?: string[]; body?: string[] }[] = [
     bullets: [
       "Your email address.",
       "The search you asked for: airports, your date window, one way or return, trip length, price cap.",
-      "A cookie noting which of two signup page designs you were shown, for 90 days. It says nothing about who you are.",
+      "A cookie noting which of two signup page designs you were shown, for 7 days. It says nothing about who you are.",
     ],
   },
   {

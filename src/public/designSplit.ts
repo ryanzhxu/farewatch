@@ -9,7 +9,7 @@ import type { Env } from "../env";
 export type Variant = "a" | "b";
 
 const COOKIE = "fw_design";
-const MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
+const MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 const isVariant = (v: unknown): v is Variant => v === "a" || v === "b";
 
