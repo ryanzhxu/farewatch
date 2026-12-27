@@ -287,17 +287,18 @@ async function runCalendarSweepOnce(env: Env, watch: Watch, plan: CalendarPlan):
 
   if (!candidate) {
     if (watch.reportEverySearch || (await getWatchAllFlights(env))) {
-      const cheapest = screened.length ? Math.min(...screened.map((s) => s.price)) : undefined;
-      await sendSearchReport(env, watch, { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd }, {
+      // Name the date pair the quoted figure belongs to, so there is something
+      // to link to. Only a screen that priced nothing falls back to the window.
+      const combo = cheapestSeen?.combo ?? { watchId: watch.id, origin: query.origin, destination: query.destination, dateOut: query.rangeStart, dateIn: query.rangeEnd };
+      await sendSearchReport(env, watch, combo, {
         isDeal: false,
-        price: cheapest,
+        price: cheapestSeen?.price,
         note: query.tripLengthDays === null
           ? `Screened ${screened.length} departure date(s) one way, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`
           : `Screened ${screened.length} date pair(s) for a ${query.tripLengthDays}-day trip, ${query.rangeStart} to ${query.rangeEnd}. Nothing near the cap.`,
-        // rangeStart/rangeEnd above are the window screened, NOT an itinerary:
-        // nothing cleared the cap, so no date pair was chosen. Saying so keeps
-        // the email from rendering a 180-day window as DEPART and RETURN.
-        searchWindowTripDays: query.tripLengthDays ?? undefined,
+        // rangeStart/rangeEnd are the window screened, NOT an itinerary. Saying
+        // so keeps the email from rendering a 180-day window as DEPART and RETURN.
+        searchWindowTripDays: cheapestSeen ? undefined : query.tripLengthDays ?? undefined,
       }, true);
     }
     return;

@@ -117,13 +117,28 @@ describe("runWatchOnce with screening enabled", () => {
     expect(net.emails).toHaveLength(0);
   });
 
-  // The screening report's two dates are the window searched, not an
-  // itinerary -- there is no itinerary, that is what "nothing near the cap"
-  // means. It used to render them as DEPART and RETURN, so a client watching
-  // a 9-day trip was told to depart Dec 19 and come back Jun 17.
-  it("reports the trip length, not the window, when nothing clears the cap", async () => {
-    const id = insertWatch(db, { report_every_search: 1, recipient_email: "friend@example.com" });
+  // The window searched is not an itinerary, so it must never render as
+  // DEPART and RETURN. But the screen does price real date pairs, and the
+  // cheapest one is what the quoted figure belongs to: name it and link it.
+  // Reporting the price alone left a fare nobody could go and look at.
+  it("names and links the cheapest date pair when nothing clears the cap", async () => {
+    const id = insertWatch(db, { report_every_search: 1, always_link: 1 });
     const net = stubNetwork({ calendar: () => calendarPrices(9, () => 900) });
+    vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
+
+    await runWatchOnce(env as never, id);
+
+    expect(net.emails).toHaveLength(1);
+    const { subject, html } = net.emails[0] as { subject: string; html: string };
+    expect(subject).toContain("26 Dec–4 Jan");
+    expect(html).toContain("DEPART");
+    expect(html).toContain("google.com/travel/flights");
+    expect(html).toContain("on%202026-12-26%20through%202027-01-04");
+  });
+
+  it("reports the trip length and no link when the screen priced nothing", async () => {
+    const id = insertWatch(db, { report_every_search: 1, always_link: 1 });
+    const net = stubNetwork({ calendar: () => ({ prices: [] }) });
     vi.stubGlobal("fetch", vi.fn(net.fetchImpl));
 
     await runWatchOnce(env as never, id);
@@ -133,6 +148,7 @@ describe("runWatchOnce with screening enabled", () => {
     expect(subject).toContain("9-day trip");
     expect(html).toContain("EARLIEST");
     expect(html).not.toContain("DEPART");
+    expect(html).not.toContain("google.com/travel/flights");
   });
 
   it("confirms a promising date pair with a real search on exactly that pair", async () => {
