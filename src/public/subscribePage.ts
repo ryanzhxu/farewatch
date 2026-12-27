@@ -19,9 +19,10 @@ const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map(
 
 const SYMBOLS = JSON.stringify(Object.fromEntries(SUPPORTED_CURRENCIES.map((c) => [c.code, c.symbol])));
 
-// Decoration only, hidden from screen readers.
+// Decoration only, hidden from screen readers. The script reprints it from the
+// trip; this is what shows before it runs.
 const BARCODE = [3, 1, 2, 4, 1, 1, 3, 2, 1, 4, 2, 1, 3, 1, 2, 2, 4, 1, 3, 1, 2, 3, 1, 4, 2, 1]
-  .map((w) => `<i style="width:${w * 2}px"></i>`)
+  .map((w) => `<i style="flex-grow:${w}"></i>`)
   .join("");
 
 const FINEPRINT = `<p class="fineprint">Your email is used to send you fares and nothing else.
@@ -179,8 +180,8 @@ export function renderSubscribePage(tickerDeals: TickerDeal[] = []): string {
   .price.longer { font-size: 40px; }
   .unit { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 13px; }
   .unit select { width: 96px; height: 44px; margin: 0; font-weight: 700; }
-  .barcode { display: flex; gap: 5px; height: 48px; margin-top: 18px; overflow: hidden; }
-  .barcode i { flex-shrink: 0; background: var(--ink); }
+  .barcode { display: flex; gap: 4px; height: 48px; margin-top: 18px; overflow: hidden; }
+  .barcode i { flex: 1 1 0; background: var(--ink); transition: flex-grow .3s ease; }
   .foot { margin-top: auto; padding-top: 20px; }
   #formMsg { margin: 0 0 8px; padding: 11px 12px; border-radius: 10px; font-size: 12px; font-weight: 700;
              line-height: 1.45; background: var(--err-bg); color: var(--err); }
@@ -260,7 +261,7 @@ export function renderSubscribePage(tickerDeals: TickerDeal[] = []): string {
 
   @media (prefers-reduced-motion: reduce) {
     h1, form > * { animation: none; }
-    .thumb, .seg, .collapsible { transition: none; }
+    .thumb, .seg, .collapsible, .barcode i { transition: none; }
   }
 </style>
 </head>
@@ -304,7 +305,7 @@ export function renderSubscribePage(tickerDeals: TickerDeal[] = []): string {
         </div>
         <div class="row collapsible" id="lengthRow">
           <div><label for="len">Nights</label><input type="number" id="len" value="14" min="1" aria-label="Trip length (nights)"></div>
-          <div><label for="flex">Give or take</label><select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option></select></div>
+          <div><label for="flex">Give or take</label><select id="flex"><option value="0" selected>Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3">± 3 nights</option></select></div>
         </div>
       </div>
 
@@ -588,6 +589,7 @@ function update() {
   const badOrder = span <= 0;
   for (const input of [from, to]) paintCode(input);
   paintPrice();
+  paintBarcode();
 
   const hint = document.getElementById("windowHint");
   hint.className = "hint" + (tooWide || badOrder ? " bad" : "");
@@ -604,6 +606,30 @@ function update() {
   const unpicked = !from.dataset.code || !to.dataset.code;
   document.getElementById("why").hidden = !unpicked;
   document.getElementById("cta").disabled = sending || over || unpicked;
+}
+
+// Bar widths hashed from the trip (FNV-1a, then stirred once per bar): the same
+// trip always prints the same code.
+function barcodeWidths(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  const widths = [];
+  for (let i = 0; i < 26; i++) {
+    h = Math.imul(h ^ (h >>> 15), 2246822519);
+    widths.push(1 + ((h >>> 13) & 3));
+  }
+  return widths;
+}
+
+// Never the email: nothing personal goes into a picture of the trip.
+function paintBarcode() {
+  const val = (id) => document.getElementById(id).value;
+  const code = (id) => document.getElementById(id).dataset.code || "";
+  const widths = barcodeWidths([code("from"), code("to"), tripType, val("d1"), val("d2"),
+    val("len"), val("flex"), val("cap"), val("currency")].join(" "));
+  for (const box of document.querySelectorAll(".barcode")) {
+    widths.forEach((w, i) => { box.children[i].style.flexGrow = w; });
+  }
 }
 
 // Three blanks until an airport is picked, and again while retyping.

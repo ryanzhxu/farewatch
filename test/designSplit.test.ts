@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createTestEnv, stubNetwork, type TestDb } from "./fakeD1";
 import worker from "../src/index";
 import { renderSubscribePage } from "../src/public/subscribePage";
+import { renderClassicSubscribePage } from "../src/public/subscribePageClassic";
 
 const PUBLIC = "https://farewatch.ryanxu.dev";
 
@@ -50,7 +51,7 @@ describe("the signup page split", () => {
       expect(isB(await res.text())).toBe(boarding);
       const cookie = res.headers.get("Set-Cookie")!;
       expect(cookie).toContain(`fw_design=${variant}`);
-      expect(cookie).toContain("Max-Age=7776000");
+      expect(cookie).toContain("Max-Age=604800");
       expect(cookie).toContain("Secure");
       expect(cookie).toContain("SameSite=Lax");
       expect(res.headers.get("Cache-Control")).toContain("no-store");
@@ -97,7 +98,7 @@ describe("the signup page split", () => {
   });
 
   it("tells visitors about the cookie on the privacy page", async () => {
-    expect(await (await get("/privacy")).text()).toMatch(/cookie/i);
+    expect(await (await get("/privacy")).text()).toMatch(/cookie[^<]*for 7 days/i);
   });
 });
 
@@ -131,5 +132,39 @@ describe("the boarding pass page", () => {
     expect(js).toContain("Sending…");
     expect(js).toContain(". The most we can watch in one go is ");
     expect(html).toContain("per person");
+  });
+});
+
+describe("give or take", () => {
+  // Both designs, so the A/B test compares layout and nothing else.
+  it.each([["classic", renderClassicSubscribePage], ["boarding pass", renderSubscribePage]])(
+    "starts at exact dates on the %s page",
+    (_name, render) => {
+      const select = render([]).match(/<select id="flex">.*?<\/select>/)![0];
+      expect(select).toContain('<option value="0" selected>Exact dates</option>');
+      expect(select.match(/selected/g)).toHaveLength(1);
+    },
+  );
+});
+
+describe("the barcode", () => {
+  const widths = () => {
+    const html = renderSubscribePage([]);
+    const start = html.indexOf("function barcodeWidths");
+    const body = html.slice(start, html.indexOf("\n}", start) + 2);
+    return new Function(`${body}; return barcodeWidths;`)() as (text: string) => number[];
+  };
+
+  it("prints the same bars for the same trip and different bars for another", () => {
+    const bars = widths();
+    expect(bars("YVR NRT 900")).toEqual(bars("YVR NRT 900"));
+    expect(bars("YVR NRT 900")).not.toEqual(bars("YVR HND 900"));
+    expect(bars("YVR NRT 900")).not.toEqual(bars("YVR NRT 901"));
+  });
+
+  it("keeps 26 bars of 1 to 4 units", () => {
+    const got = widths()("anything at all");
+    expect(got).toHaveLength(26);
+    expect(got.every((w) => Number.isInteger(w) && w >= 1 && w <= 4)).toBe(true);
   });
 });

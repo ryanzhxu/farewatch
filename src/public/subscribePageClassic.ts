@@ -266,7 +266,7 @@ ${renderTicker(tickerDeals)}
 
     <div class="row collapsible" id="lengthRow">
       <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1"></label></div>
-      <div><label>Give or take<select id="flex"><option value="0">Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3" selected>± 3 nights</option></select></label></div>
+      <div><label>Give or take<select id="flex"><option value="0" selected>Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3">± 3 nights</option></select></label></div>
     </div>
 
     <!-- Design C-A: the currency is the amount's unit, inside the same
