@@ -22,11 +22,15 @@ const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map(
 // Two rows, each the deal list once plus itself again, so the marquee can
 // scroll exactly one copy's width (translateX(-50%)) and land back on an
 // identical frame -- a single copy would jump at the loop point.
+// The loop time scales with the number of deals so the speed on screen stays
+// the same: about 94px a second, and half that on hover or tap.
+const SECONDS_PER_DEAL = 2.5;
+
 function renderTickerRow(deals: TickerDeal[], className: string): string {
   const pills = deals
     .map((d) => `<span class="pill"><span class="route">${d.originCity} &rarr; ${d.destinationCity}</span><span class="price">${d.priceLabel}</span></span>`)
     .join("");
-  return `<div class="deal-ticker ${className}"><div class="track">${pills}${pills}</div></div>`;
+  return `<div class="deal-ticker ${className}"><div class="track" style="animation-duration: ${deals.length * SECONDS_PER_DEAL}s">${pills}${pills}</div></div>`;
 }
 
 function renderTicker(tickerDeals: TickerDeal[]): string {
@@ -243,14 +247,15 @@ export function renderClassicSubscribePage(tickerDeals: TickerDeal[] = []): stri
      body's own top/bottom padding so the card above never has to move for
      it. Fixed, not absolute -- it should stay put while the page scrolls,
      the way a watermark does. pointer-events:none so it never steals a tap
-     meant for the form underneath. */
+     meant for the form underneath; the slow-on-hover script below reads the
+     pointer position instead. */
   .deal-ticker { position: fixed; left: 0; right: 0; height: 40px; overflow: hidden;
                  pointer-events: none; z-index: 0; opacity: .5; }
   .deal-ticker.top { top: 0; }
   .deal-ticker.bottom { bottom: 0; }
   .deal-ticker .track { position: absolute; top: 0; display: flex; align-items: center;
                          height: 100%; gap: 28px; white-space: nowrap; width: max-content;
-                         animation: ticker 120s linear infinite; }
+                         animation: ticker linear infinite; }
   .deal-ticker.bottom .track { animation-direction: reverse; }
   .deal-ticker .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; }
   .deal-ticker .route { color: var(--muted); }
@@ -589,6 +594,45 @@ lenInput.addEventListener("input", () => {
 
 for (const id of ["d1", "d2", "len", "flex"]) document.getElementById(id).addEventListener("input", update);
 update();
+
+// Hovering or tapping a fare band slows it to half speed, enough to read. The bands stay
+// pointer-events:none, so this goes by where the pointer is, and ignores it
+// when the form, the confirmation card or a link is on top.
+// updatePlaybackRate keeps the current position; changing animation-duration
+// would make the row jump.
+const SLOW_RATE = 0.5;
+const bands = [...document.querySelectorAll(".deal-ticker")];
+let slowedBand;
+function bandAt(e) {
+  if (e.target.closest("form, .card, a")) return undefined;
+  return bands.find((band) => {
+    const box = band.getBoundingClientRect();
+    return e.clientY >= box.top && e.clientY < box.bottom;
+  });
+}
+function slowOnly(chosen) {
+  if (chosen === slowedBand) return;
+  slowedBand = chosen;
+  for (const band of bands) {
+    for (const animation of band.querySelector(".track").getAnimations()) {
+      animation.updatePlaybackRate(band === chosen ? SLOW_RATE : 1);
+    }
+  }
+}
+document.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "mouse") slowOnly(bandAt(e));
+});
+document.documentElement.addEventListener("pointerleave", (e) => {
+  if (e.pointerType === "mouse") slowOnly(undefined);
+});
+// A tap slows a band and a second tap, or a tap elsewhere, restores it. A
+// scroll ends in pointercancel rather than pointerup, so it changes nothing.
+document.addEventListener("pointerup", (e) => {
+  if (e.pointerType === "mouse") return;
+  const band = bandAt(e);
+  slowOnly(band === slowedBand ? undefined : band);
+});
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
