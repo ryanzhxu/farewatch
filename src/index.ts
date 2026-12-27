@@ -9,6 +9,8 @@ import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, eraseByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
+import { renderClassicSubscribePage } from "./public/subscribePageClassic";
+import { chooseVariant, variantCookie, recordAb } from "./public/designSplit";
 import { renderPrivacyPage } from "./public/privacyPage";
 import { handleEditRoute } from "./public/edit";
 import { handlePwaAsset } from "./admin/pwa";
@@ -180,7 +182,14 @@ export default {
     // the form rather than a redirect to a login nobody out here can pass.
     if (PUBLIC_HOSTS.includes(url.hostname)) {
       if (url.pathname === "/" || url.pathname === "/subscribe") {
-        return html(renderSubscribePage(await getTickerDeals(env)));
+        const { variant, isNew } = chooseVariant(request);
+        const render = variant === "a" ? renderClassicSubscribePage : renderSubscribePage;
+        if (isNew) await recordAb(env, variant, "view");
+        // no-store: a cached copy would pin every visitor behind it to one design.
+        return html(render(await getTickerDeals(env)), 200, {
+          "Cache-Control": "private, no-store",
+          ...(isNew ? { "Set-Cookie": variantCookie(variant) } : {}),
+        });
       }
       // Linked from the form and from the footer of every alert, so it has to
       // live on the host those links point at and ask for nothing.

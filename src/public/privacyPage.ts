@@ -20,6 +20,7 @@ const SECTIONS: { heading: string; bullets?: string[]; body?: string[] }[] = [
     bullets: [
       "Your email address.",
       "The search you asked for: airports, your date window, one way or return, trip length, price cap.",
+      "A cookie noting which of two signup page designs you were shown, for 90 days. It says nothing about who you are.",
     ],
   },
   {
@@ -43,7 +44,7 @@ const SECTIONS: { heading: string; bullets?: string[]; body?: string[] }[] = [
 ];
 
 /** Shown so a reader can tell at a glance whether they are looking at today's terms. */
-const UPDATED = "Updated 7 December 2026";
+const UPDATED = "Updated 27 December 2026";
 
 export function renderPrivacyPage(): string {
   const sections = SECTIONS.map(
