@@ -143,7 +143,10 @@ describe("requests queue over the admin API", () => {
   });
 
   it("approves over HTTP and creates the watch", async () => {
-    await createRequest(env, ask());
+    // A stated trip length, not the default ask()'s wide-open window: that
+    // one prices out around 100 calls/sweep once there is no length to
+    // narrow it, which the capacity gate below now correctly refuses.
+    await createRequest(env, ask({ tripLengthMin: 14, tripLengthMax: 14, returnStart: "2027-04-15", returnEnd: "2027-04-15" }));
     const [one] = await pendingRequests(env);
     const res = await worker.fetch(
       new Request(`${ADMIN}/api/requests/${one.id}/approve`, { method: "POST", headers: auth }), env as never);
@@ -162,6 +165,33 @@ describe("requests queue over the admin API", () => {
 
     expect(res.status).toBe(409);
     expect(await listAllWatches(env)).toHaveLength(1);
+  });
+
+  // The default ask() has no stated trip length, which prices it around 100
+  // calls/sweep -- used here deliberately, standing in for a fleet that is
+  // already over budget before the reviewer ever opens the queue (the real
+  // state of this project's own watches).
+  it("refuses to approve a request that would push the fleet over the daily budget", async () => {
+    await createRequest(env, ask());
+    const [big] = await pendingRequests(env);
+    await approveRequest(env, big.id);
+    expect(await committedCallsPerSweep(env)).toBeGreaterThan(42);
+
+    await createRequest(env, ask({
+      email: "second@example.com", tripLengthMin: 14, tripLengthMax: 14, returnStart: "2027-04-15", returnEnd: "2027-04-15",
+    }));
+    const [small] = await pendingRequests(env);
+
+    const res = await worker.fetch(
+      new Request(`${ADMIN}/api/requests/${small.id}/approve`, { method: "POST", headers: auth }), env as never);
+
+    expect(res.status).toBe(409);
+    const body = await res.json() as { error: string };
+    expect(body.error).toMatch(/calls\/day/);
+    // Neither the attempt nor the earlier approval it refused to add to:
+    // one watch from `big`, and `small` still sitting in the queue.
+    expect(await listAllWatches(env)).toHaveLength(1);
+    expect(await pendingRequests(env)).toHaveLength(1);
   });
 
   it("rejects over HTTP without creating a watch", async () => {

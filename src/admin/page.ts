@@ -9,13 +9,13 @@ export function renderAdminPage(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<meta name="theme-color" content="#EEF3F0">
+<meta name="theme-color" content="#10233F">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Farewatch">
+<meta name="apple-mobile-web-app-title" content="Admin">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Farewatch Admin</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230FBF8F'/%3E%3Ctext x='32' y='43' font-family='DM Sans,Helvetica,Arial,sans-serif' font-size='30' font-weight='700' fill='white' text-anchor='middle'%3Efw%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%2310233F'/%3E%3Ctext x='32' y='43' font-family='DM Sans,Helvetica,Arial,sans-serif' font-size='30' font-weight='700' fill='%230FBF8F' text-anchor='middle'%3Efw%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -61,6 +61,9 @@ export function renderAdminPage(): string {
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 8px 14px; }
   button.primary:hover { filter: brightness(.95); }
   button.danger:hover { background: #FDECEC; border-color: #E8112D; color: #B00C22; }
+  button[disabled] { opacity: .45; cursor: not-allowed; filter: none; }
+  button[disabled]:hover { background: transparent; border-color: var(--rule); }
+  button.primary[disabled]:hover { background: var(--accent); border-color: var(--accent); }
 
   /* A destructive click arms in place rather than popping a browser confirm()
      dialog, which looks nothing like the rest of the app. Reverts on its own
@@ -234,6 +237,7 @@ export function renderAdminPage(): string {
   table.q .route { font-weight: 700; }
   table.q .dim { color: var(--muted); }
   table.q .cost.heavy { font-weight: 700; color: #9A5B00; }
+  table.q .no-room { font-size: 10px; font-weight: 700; color: #B00C22; }
   .ac-item .code { font-weight: 700; margin-right: 7px; }
   .ac-item .where { color: var(--muted); font-size: 12px; }
   .ac-empty { padding: 10px 12px; color: var(--muted); font-size: 12px; }
@@ -500,7 +504,7 @@ async function loadRequests() {
   if (!requests.length) { section.style.display = "none"; return; }
   section.style.display = "";
 
-  const perDay = capacity.perTick * 7;
+  const perDay = capacity.perDay;
   document.getElementById("capText").textContent =
     capacity.committed + " of " + perDay + " searches/day";
   document.getElementById("capFill").style.width =
@@ -518,6 +522,10 @@ async function loadRequests() {
 
   document.getElementById("queueRows").innerHTML = requests.map((r) => {
     const heavy = r.callsPerSweep > capacity.perTick;
+    // What this ONE request would push the committed total to -- not the
+    // aggregate "approve everything" figure above, which says nothing about
+    // whether THIS row, approved on its own right now, still fits.
+    const noRoom = capacity.committed + r.callsPerSweep > perDay;
     const dest = r.destinations.length === 1 ? r.destinations[0] : r.destinations.length + " cities";
     // Single-quoted HTML attributes, double-quoted JS strings: nothing needs
     // escaping, so there is no escape to get wrong. The previous version nested
@@ -528,9 +536,12 @@ async function loadRequests() {
       "<td class='who'><b>" + esc(r.name) + "</b><span>" + esc(r.email) + "</span></td>" +
       "<td class='route'>" + esc(r.origin) + " \u2192 " + esc(dest) + "</td>" +
       "<td class='dim'>" + fmt(r.departStart) + " \u2013 " + fmt(r.departEnd) + "</td>" +
-      "<td class='cost" + (heavy ? " heavy" : "") + "'>" + r.callsPerSweep + " calls/sweep</td>" +
+      "<td class='cost" + (heavy ? " heavy" : "") + "'>" + r.callsPerSweep + " calls/sweep" +
+        (noRoom ? "<br><span class='no-room'>no room today</span>" : "") + "</td>" +
       "<td style='text-align:right; white-space:nowrap;'>" +
-        "<button class='primary' data-req='" + esc(r.id) + "' data-act='approve'>Approve</button> " +
+        "<button class='primary' data-req='" + esc(r.id) + "' data-act='approve'" +
+          (noRoom ? " disabled title='Approving this would need more calls/day than the budget has left.'" : "") +
+          ">Approve</button> " +
         "<button data-req='" + esc(r.id) + "' data-act='reject'>Reject</button>" +
       "</td></tr>";
   }).join("");

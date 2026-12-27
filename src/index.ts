@@ -14,6 +14,7 @@ import { chooseVariant, variantCookie, recordAb } from "./public/designSplit";
 import { renderPrivacyPage } from "./public/privacyPage";
 import { handleEditRoute } from "./public/edit";
 import { handlePwaAsset } from "./admin/pwa";
+import { handlePublicPwaAsset } from "./public/pwa";
 import { searchAirports } from "./lib/airportSearch";
 import { getTickerDeals } from "./lib/showcaseDeals";
 import { ogImageResponse } from "./lib/ogImage";
@@ -166,10 +167,15 @@ export default {
     // Home-screen install assets. Matched before BOTH the public-host block
     // and the admin gate: the manifest and icons must answer without a
     // password, or iOS silently installs a screenshot and the site name
-    // instead of the app. Admin hosts only -- the public site is a page
-    // people visit once, not an app they install.
+    // instead of the app. Each host gets its own manifest/icons so the two
+    // installed apps carry different names and colours, not just different
+    // paths under one identity.
     if (ADMIN_HOSTS.includes(url.hostname)) {
       const asset = handlePwaAsset(url.pathname);
+      if (asset) return asset;
+    }
+    if (PUBLIC_HOSTS.includes(url.hostname)) {
+      const asset = handlePublicPwaAsset(url.pathname);
       if (asset) return asset;
     }
 

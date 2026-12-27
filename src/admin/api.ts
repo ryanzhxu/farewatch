@@ -194,6 +194,7 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
       capacity: {
         committed,
         perTick: CALLS_PER_TICK,
+        perDay: MAX_DAILY_CEILING,
         pendingTotal: requests.reduce((sum, r) => sum + r.callsPerSweep, 0),
       },
     });
@@ -246,6 +247,17 @@ export async function handleAdminApi(request: Request, env: Env, path: string): 
     if (!verb) return jsonResponse({ error: "unknown action" }, 404);
     try {
       if (verb === "approve") {
+        // Checked again here, not just in the UI: the reviewer may have
+        // approved something else from another tab since the page loaded,
+        // and the last thing this should do is silently push the fleet
+        // further over budget than the number the reviewer actually saw.
+        const [committed, pending] = await Promise.all([committedCallsPerSweep(env), pendingRequests(env)]);
+        const req = pending.find((r) => r.id === requestId);
+        if (req && committed + req.callsPerSweep > MAX_DAILY_CEILING) {
+          return jsonResponse({
+            error: `Approving this would need ${committed + req.callsPerSweep} calls/day, more than the ${MAX_DAILY_CEILING} available today.`,
+          }, 409);
+        }
         const watchId = await approveRequest(env, requestId);
         return jsonResponse({ watchId });
       }

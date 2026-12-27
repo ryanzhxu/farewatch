@@ -168,3 +168,25 @@ describe("the barcode", () => {
     expect(got.every((w) => Number.isInteger(w) && w >= 1 && w <= 4)).toBe(true);
   });
 });
+
+// Home-screen install and the digits-only nights field belong to the page, not
+// to one design of it.
+describe.each([["classic", renderClassicSubscribePage], ["boarding pass", renderSubscribePage]])(
+  "the %s page as an installable app",
+  (_name, render) => {
+    const html = render([]);
+
+    it("links the manifest and icon and registers the service worker", () => {
+      expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest">');
+      expect(html).toContain('<link rel="apple-touch-icon" href="/icon-180.png">');
+      expect(html).toContain('name="apple-mobile-web-app-title" content="Farewatch"');
+      expect(html).toContain("viewport-fit=cover");
+      expect(html).toContain('serviceWorker.register("/sw.js")');
+    });
+
+    it("takes only digits for the number of nights", () => {
+      expect(html).toMatch(/id="len"[^>]*inputmode="numeric"[^>]*pattern="\[0-9\]\*"/);
+      expect(html).toContain('lenInput.value.replace(/[^0-9]/g, "")');
+    });
+  },
+);

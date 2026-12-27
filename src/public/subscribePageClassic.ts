@@ -42,7 +42,14 @@ export function renderClassicSubscribePage(tickerDeals: TickerDeal[] = []): stri
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="theme-color" content="#EEF3F0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Farewatch">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Watch a route · Farewatch</title>
 <meta name="description" content="Set a route and a price you'd pay. Farewatch emails you the moment a fare drops below it.">
 <meta property="og:type" content="website">
@@ -278,7 +285,7 @@ ${renderTicker(tickerDeals)}
     </div>
 
     <div class="row collapsible" id="lengthRow">
-      <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1"></label></div>
+      <div><label>Trip length (nights)<input type="number" id="len" value="14" min="1" inputmode="numeric" pattern="[0-9]*"></label></div>
       <div><label>Give or take<select id="flex"><option value="0" selected>Exact dates</option><option value="1">± 1 night</option><option value="2">± 2 nights</option><option value="3">± 3 nights</option></select></label></div>
     </div>
 
@@ -570,8 +577,21 @@ clampWindow();
 
 attachPicker(document.getElementById("from"));
 attachPicker(document.getElementById("to"));
+// type="number" alone still lets some mobile keyboards (and paste) through
+// with letters in the field -- inputmode/pattern only ask for a numeric
+// keyboard, they don't enforce what lands in the value. Stripping on every
+// keystroke is the part that actually blocks it, on every device.
+const lenInput = document.getElementById("len");
+lenInput.addEventListener("input", () => {
+  const digitsOnly = lenInput.value.replace(/[^0-9]/g, "");
+  if (digitsOnly !== lenInput.value) lenInput.value = digitsOnly;
+});
+
 for (const id of ["d1", "d2", "len", "flex"]) document.getElementById(id).addEventListener("input", update);
 update();
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 </script>
 </body>
 </html>`;
