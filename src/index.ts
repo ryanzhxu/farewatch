@@ -16,6 +16,7 @@ import { handleEditRoute } from "./public/edit";
 import { handlePwaAsset } from "./admin/pwa";
 import { searchAirports } from "./lib/airportSearch";
 import { getTickerDeals } from "./lib/showcaseDeals";
+import { ogImageResponse } from "./lib/ogImage";
 
 // The admin surface lives on its own hostname; farewatch.ryanxu.dev is the
 // public site. The workers.dev host is admin too, so scripts and tests have
@@ -190,6 +191,11 @@ export default {
           "Cache-Control": "private, no-store",
           ...(isNew ? { "Set-Cookie": variantCookie(variant) } : {}),
         });
+      }
+      // The link-preview card social platforms fetch for og:image/twitter:image --
+      // static, so it's served before anything that needs the request's state.
+      if (url.pathname === "/og-image.png") {
+        return ogImageResponse();
       }
       // Linked from the form and from the footer of every alert, so it has to
       // live on the host those links point at and ask for nothing.
