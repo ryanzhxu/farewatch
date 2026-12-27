@@ -190,3 +190,24 @@ describe.each([["classic", renderClassicSubscribePage], ["boarding pass", render
     });
   },
 );
+
+describe("the classic page's rolling fare tags", () => {
+  const deal = { originCity: "Vancouver", destinationCity: "Tokyo", priceLabel: "C$800" };
+  const page = (count: number) => renderClassicSubscribePage(Array(count).fill(deal));
+  const html = page(1);
+
+  // Time per loop grows with the number of fares, so the speed on screen does not.
+  it("move at the same speed however many fares there are", () => {
+    expect(page(24)).toContain('class="track" style="animation-duration: 60s"');
+    expect(page(3)).toContain('class="track" style="animation-duration: 7.5s"');
+  });
+
+  it("slow to half speed on hover, keeping their position", () => {
+    expect(html).toContain("const SLOW_RATE = 0.5;");
+    expect(html).toContain("updatePlaybackRate(");
+  });
+
+  it("still never take a tap meant for the form", () => {
+    expect(html).toContain("pointer-events: none; z-index: 0");
+  });
+});
