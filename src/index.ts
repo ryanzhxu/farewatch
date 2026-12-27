@@ -9,6 +9,8 @@ import { hcPing } from "./hcPing";
 import { findWatchByUnsubscribeToken, eraseByToken } from "./lib/watches";
 import { renderUnsubscribeConfirm, renderUnsubscribeDone, renderUnsubscribeInvalid } from "./public/unsubscribePage";
 import { renderSubscribePage } from "./public/subscribePage";
+import { renderClassicSubscribePage } from "./public/subscribePageClassic";
+import { chooseVariant, variantCookie, recordAb } from "./public/designSplit";
 import { renderPrivacyPage } from "./public/privacyPage";
 import { handleEditRoute } from "./public/edit";
 import { handlePwaAsset } from "./admin/pwa";
@@ -181,7 +183,14 @@ export default {
     // the form rather than a redirect to a login nobody out here can pass.
     if (PUBLIC_HOSTS.includes(url.hostname)) {
       if (url.pathname === "/" || url.pathname === "/subscribe") {
-        return html(renderSubscribePage(await getTickerDeals(env)));
+        const { variant, isNew } = chooseVariant(request);
+        const render = variant === "a" ? renderClassicSubscribePage : renderSubscribePage;
+        if (isNew) await recordAb(env, variant, "view");
+        // no-store: a cached copy would pin every visitor behind it to one design.
+        return html(render(await getTickerDeals(env)), 200, {
+          "Cache-Control": "private, no-store",
+          ...(isNew ? { "Set-Cookie": variantCookie(variant) } : {}),
+        });
       }
       // The link-preview card social platforms fetch for og:image/twitter:image --
       // static, so it's served before anything that needs the request's state.
