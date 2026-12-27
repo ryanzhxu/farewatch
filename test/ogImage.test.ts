@@ -20,4 +20,14 @@ describe("the link-preview card", () => {
     const bytes = new Uint8Array(await res.arrayBuffer());
     expect([...bytes.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   });
+
+  // Link crawlers send no cookie, so they get either signup design at random.
+  it.each(["a", "b"])("is named by the tags on design %s", async (design) => {
+    const res = await worker.fetch(new Request(`https://farewatch.ryanxu.dev/?design=${design}`), env as never);
+    const html = await res.text();
+
+    expect(html).toContain('<meta property="og:image" content="https://farewatch.ryanxu.dev/og-image.png">');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
+    expect(html).toContain('<meta name="description"');
+  });
 });
